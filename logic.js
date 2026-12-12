@@ -290,7 +290,31 @@ const OL = (function () {
   /** "Thu 12/10, 8:00-9:30 AM" and "Thu 12/10, 8:00 - 9:30 AM" compare equal. */
   const norm = s => String(s || '').toUpperCase().replace(/\s+/g, '').replace(/[–]/g, '-').replace(/:00/g, '');
 
-  return { mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, jobLen, phoneFmt };
+  /* ---------- job box colors (Colby 12/12) ----------
+     Tint of the whole box = what the crew did (the crew app's close-out, as the crew app colors it).
+     The Customer line inside = whether the customer knows this visit's date. Words always shown, never color alone. */
+  const OUTCOME = { Done: 'done', Partly: 'part', 'Not done': 'ret', Canceled: 'canc' };
+  /** {cls: 'done'|'part'|'ret'|'canc'|'', text} from a close-out, else from the title ("COMPLETED 12/7"). */
+  function outcome(close, title) {
+    if (close && OUTCOME[close.result]) {
+      const text = close.result === 'Not done' ? 'Not done - return trip needed' + (close.next && !/^return trip/i.test(close.next) ? ' - ' + close.next : '')
+        : (close.text || close.result) + (close.result === 'Partly' && close.next ? ' - ' + close.next : '');
+      return { cls: OUTCOME[close.result], text: text };
+    }
+    const t = String(title || '');
+    if (/PARTIALLY COMPLETED/i.test(t)) return { cls: 'part', text: 'Partly completed' };
+    if (/\bCOMPLETED\b/i.test(t)) return { cls: 'done', text: 'Completed' };
+    return { cls: '', text: '' };
+  }
+  /** Customer line for a visit today or ahead: C confirmed (green), S sent / told - no reply (yellow), N not contacted (red). */
+  function customerLine(cf, how) {
+    if (cf === 'C') return { cls: 'g', text: 'Customer confirmed', how: how || '' };
+    if (cf === 'S') return { cls: 'y', text: 'Sent - no reply yet', how: how || '' };
+    if (cf === 'N') return { cls: 'r', text: 'Not contacted yet', how: '' };
+    return null;
+  }
+
+  return { outcome, customerLine, mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, jobLen, phoneFmt };
 })();
 
 if (typeof module !== 'undefined') module.exports = OL;

@@ -162,5 +162,21 @@ test('every message: AGM-Glass sign-off, divider of ten hyphens, contact line, n
   });
 });
 
+test('12/12 job box: tint from the crew close-out, else the title', () => {
+  assert.strictEqual(OL.outcome({ result: 'Done', text: 'Install complete' }).cls, 'done');
+  assert.strictEqual(OL.outcome({ result: 'Partly', text: 'Partly - glass broke', next: 'return trip needed - glass' }).cls, 'part');
+  const r = OL.outcome({ result: 'Not done', text: 'Not done - wrong size', next: 'return trip needed - remake' });
+  assert.deepStrictEqual([r.cls, r.text], ['ret', 'Not done - return trip needed']);
+  assert.strictEqual(OL.outcome({ result: 'Canceled', text: 'Customer canceled' }).cls, 'canc');
+  assert.strictEqual(OL.outcome(null, 'Ocean Creek Resort - COMPLETED 12/7').cls, 'done');
+  assert.strictEqual(OL.outcome(null, 'Smith - PARTIALLY COMPLETED 12/7').cls, 'part');
+  assert.strictEqual(OL.outcome(null, 'Smith - install').cls, '');
+});
+test('12/12 Customer line: confirmed green, sent yellow, not contacted red', () => {
+  assert.deepStrictEqual(OL.customerLine('C', 'by phone 12/9'), { cls: 'g', text: 'Customer confirmed', how: 'by phone 12/9' });
+  assert.strictEqual(OL.customerLine('S', 'emailed 12/9').cls, 'y');
+  assert.strictEqual(OL.customerLine('N').cls, 'r');
+  assert.strictEqual(OL.customerLine(''), null);
+});
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

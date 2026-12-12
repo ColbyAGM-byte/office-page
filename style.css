@@ -80,22 +80,41 @@ table.visits td, table.visits th { border-bottom:1px solid var(--line); padding:
 .act.red { background:var(--badbg); border-color:#f3b8b3; color:var(--bad); }
 .shipping { font-size:13px; margin-bottom:10px; color:var(--soft); }
 .columns { display:grid; grid-template-columns: repeat(4, minmax(240px, 1fr)); gap:12px; align-items:start; }
-.col { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:8px; }
+.col { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:10px; }
 .col h3 { margin:2px 4px 6px; font-size:15px; display:flex; justify-content:space-between; }
 .out { background:var(--warnbg); color:var(--warn); border-radius:6px; padding:3px 8px; margin-bottom:6px; font-size:12px; }
-.stop { border:1px solid var(--line); border-left:4px solid var(--blue); border-radius:8px; padding:6px 8px; margin-bottom:8px; cursor:pointer; background:#fff; }
-.stop:hover { background:var(--blue2); }
-.stop.amber { border-left-color:var(--warn); background:var(--warnbg); }
-.stop.red { border-left-color:var(--bad); background:var(--badbg); }
-.stop .h { display:flex; justify-content:space-between; gap:6px; font-weight:600; }
+.stop { border:2px solid #cdd6e2; border-radius:12px; padding:0 10px 8px; margin-bottom:10px; cursor:pointer; background:#fff; overflow:hidden; }
+.stop:hover { border-color:#9fb4cf; }
+.stop .hd { display:flex; justify-content:space-between; gap:6px; font-weight:700; background:#e8f0fa; margin:0 -10px 6px; padding:6px 10px; border-bottom:1px solid #cdd9e8; }
+.stop .hd .wo { font-variant-numeric:tabular-nums; }
+.stop .cust { font-weight:600; font-size:14px; }
 .stop .sub { color:var(--soft); font-size:12px; }
-.stop .live { font-size:13px; margin-top:3px; }
+/* the box tint = what the crew did (as the crew app) */
+.stop.done { border-color:#8cc5a2; background:#f6fbf8; } .stop.done .hd { background:#e3f4ea; border-bottom-color:#bfe3cc; }
+.stop.part { border-color:#e2b866; background:#fffaf0; } .stop.part .hd { background:#fff1d6; border-bottom-color:#f0d79f; }
+.stop.ret { border-color:#e0a39b; background:#fdf6f5; } .stop.ret .hd { background:#fde3e1; border-bottom-color:#f1c2bc; }
+.stop.canc { border-color:#c9d1db; background:#f7f8fa; color:var(--soft); } .stop.canc .hd { background:#e9edf2; border-bottom-color:#d5dbe3; }
+.stop .outcome { font-size:13px; font-weight:700; margin-top:5px; }
+.stop .outcome.done { color:var(--ok); } .stop .outcome.part { color:var(--warn); } .stop .outcome.ret { color:var(--bad); } .stop .outcome.canc { color:var(--soft); }
+/* live alerts (late, running over, needs a close-out) = a colored left edge, never the tint */
+.stop.alert-amber { box-shadow:inset 5px 0 0 var(--warn); }
+.stop.alert-red { box-shadow:inset 5px 0 0 var(--bad); }
+/* the Customer line: dot + words */
+.cline { display:flex; align-items:center; flex-wrap:wrap; gap:6px; font-size:12px; font-weight:700; margin-top:6px; padding:4px 8px; border-radius:8px; }
+.cline .how { font-weight:400; opacity:.85; }
+.cline.g { background:var(--okbg); color:var(--ok); } .cline.y { background:var(--warnbg); color:var(--warn); } .cline.r { background:var(--badbg); color:var(--bad); }
+.dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:currentColor; flex:none; }
+.chips { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+.chip { display:inline-flex; align-items:center; gap:4px; font-size:11px; font-weight:600; border-radius:20px; padding:2px 8px; background:#eef1f5; color:var(--soft); white-space:nowrap; }
+.chip.g { background:var(--okbg); color:var(--ok); } .chip.y { background:var(--warnbg); color:var(--warn); } .chip.r { background:var(--badbg); color:var(--bad); }
+.chip.gr { background:#e3e7ee; color:#3b4656; } .chip.b { background:var(--blue2); color:var(--blue); }
+.chip .dot { width:7px; height:7px; }
+.stop .live { font-size:13px; margin-top:5px; }
 .stop .est { font-size:12px; margin-top:2px; }
 .stop .est.amber { color:var(--warn); font-weight:600; }
-.stop .flag { font-size:12px; font-weight:600; }
+.stop .flag { font-size:12px; font-weight:600; margin-top:3px; }
 .stop .flag.red { color:var(--bad); }
 .stop .flag.amber { color:var(--warn); }
-.mark { color:var(--warn); font-size:11px; margin-left:3px; }
 .busy { border:1px dashed var(--line); border-radius:8px; padding:4px 8px; margin-bottom:6px; color:var(--soft); font-size:12px; }
 
 .viewer { position:fixed; inset:0; background:rgba(20,25,35,.92); z-index:20; display:flex; flex-direction:column; }

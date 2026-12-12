@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.1';
+const VERSION = '1.2';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -185,6 +185,18 @@ async function search(older) {
   } catch (err) { $('#results').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; }
 }
 
+/** One visit's chip: how it ended (green / yellow / grey) or, today and ahead, the Customer line (green / yellow / red). */
+function visitChip(v, long) {
+  if (/^Cancell?ed/i.test(v.cal) || /^Cancell?ed/i.test(v.ended || '')) return '<span class="chip gr">' + esc(long ? 'Cancelled or rescheduled' : 'cancelled') + '</span>';
+  const out = OL.outcome(null, v.ended && /Partly/i.test(v.ended) ? 'PARTIALLY COMPLETED' : v.ended ? 'COMPLETED' : '');
+  if (out.cls) return '<span class="chip ' + (out.cls === 'done' ? 'g' : 'y') + '">' + esc(v.ended) + '</span>';
+  if (v.date >= todayStr()) {
+    const cl = OL.customerLine(v.cf, v.ch);
+    if (cl) return '<span class="chip ' + cl.cls + '"><span class="dot"></span>' + esc(cl.text + (long && cl.how ? ' - ' + cl.how : '')) + '</span>';
+  }
+  return v.told ? '<span class="chip">' + esc(v.told) + '</span>' : '';
+}
+
 function renderResults(j, older) {
   S.results = [];
   let h = '';
@@ -194,7 +206,7 @@ function renderResults(j, older) {
     g.jobs.forEach(job => {
       const v0 = job.visits[0] || {};
       const i = S.results.push({ cal: v0.cal, id: v0.id }) - 1;
-      const vis = job.visits.slice(0, 4).map(v => dateLbl(v.date) + ' ' + OL.range12(v.start, v.end) + ' ' + v.cal + (v.ended ? ' - ' + v.ended : v.told ? ' - ' + v.told : '')).join('<br>');
+      const vis = job.visits.slice(0, 4).map(v => esc(dateLbl(v.date) + ' ' + OL.range12(v.start, v.end) + ' ' + v.cal) + ' ' + visitChip(v)).join('<br>');
       h += '<div class="jobline" data-i="' + i + '"><span class="num">' + esc(job.label) + '</span> ' + esc(job.title) +
         (job.open ? ' <span class="pill open">open</span>' : '') + (job.origInv ? ' <span class="pill">call-back on ' + esc(job.origInv) + '</span>' : '') +
         '<div class="sub">' + esc(job.address) + '</div><div class="visits">' + vis + (job.visits.length > 4 ? '<br>+ ' + (job.visits.length - 4) + ' more' : '') + '</div></div>';
@@ -258,8 +270,8 @@ function renderJob(j) {
 
   h += '<div class="panels">';
   // visits
-  h += '<div class="panel wide"><h4>Visits</h4><table class="visits"><tr><th>Date</th><th>Window</th><th>Crew</th><th>Told</th><th>How it ended</th></tr>' +
-    job.visits.map(v => '<tr><td>' + esc(dateLbl(v.date)) + '</td><td>' + esc(OL.range12(v.start, v.end)) + '</td><td>' + esc(v.cal) + '</td><td>' + esc(v.told) + '</td><td>' + esc(v.ended) + '</td></tr>').join('') +
+  h += '<div class="panel wide"><h4>Visits</h4><table class="visits"><tr><th>Date</th><th>Window</th><th>Crew</th><th>Told</th><th>Customer / how it ended</th></tr>' +
+    job.visits.map(v => '<tr><td>' + esc(dateLbl(v.date)) + '</td><td>' + esc(OL.range12(v.start, v.end)) + '</td><td>' + esc(v.cal) + '</td><td>' + esc(v.told) + '</td><td>' + visitChip(v, true) + '</td></tr>').join('') +
     '</table>' + (ev.sent && ev.sent.length ? '<div class="sub">Emails logged: ' + ev.sent.map(s => esc(s.on + ' ' + ({ rr: 'request received', pw: 'planned week', conf: 'confirmation', rem: 'reminder', tfc: 'time frame change', ack: 'acknowledgement' }[s.kind] || s.kind) + (s.what ? ' (' + s.what + ')' : ''))).join(' · ') + '</div>' : '') + '</div>';
   // Office panel
   h += '<div class="panel"><h4>Office</h4>' + (ev.office.length ? '<div class="lines">' + ev.office.map(esc).join('\n') + '</div>' : '<span class="hint">No OFFICE: lines</span>') + '</div>';
@@ -417,27 +429,37 @@ function renderDay() {
 
 function stopHtml(s, col, e, now, isToday) {
   const row = (S.crew && S.crew.rows || {})[s.id];
-  let sev = '', live = '', flags = [];
+  let alert = '', live = '', flags = [];
+  const out = OL.outcome(row && row.close, s.title);   // closed out: the tint and the outcome line say it once
   if (isToday && !col.colby) {
     const st = OL.stopStatus(s, row, now, col.live);
-    live = esc(st.text) + (st.changed ? '<span class="mark" title="a time typed in by the man">changed</span>' : '');
-    sev = st.sev;
-    if (st.needsClose) { flags.push(['amber', 'Needs a close-out']); sev = sev || 'amber'; }
-    if (row && row.took) live += ' · took ' + esc(OL.dur(row.took.mins)) + (row.took.est != null ? ' (estimated ' + esc(OL.dur(row.took.est)) + ')' : '');
+    live = out.cls ? '' : esc(st.text) + (st.changed ? '<span class="mark" title="a time typed in by the man">changed</span>' : '');
+    alert = out.cls ? '' : st.sev;
+    if (st.needsClose) { flags.push(['amber', 'Needs a close-out']); alert = alert || 'amber'; }
+    if (row && row.took) live += (live ? ' · ' : '') + 'took ' + esc(OL.dur(row.took.mins)) + (row.took.est != null ? ' (estimated ' + esc(OL.dur(row.took.est)) + ')' : '');
     if (row && row.close && row.close.door) flags.push(['red', [row.close.reason, row.close.asked ? 'asked for ' + row.close.asked : ''].filter(Boolean).join(' - ')]);
-    if (row && row.close && row.close.next) flags.push([row.close.sev || 'amber', row.close.next]);
     if (row && row.photos) flags.push(['', row.photos + ' photo' + (row.photos > 1 ? 's' : '') + ' / scans today']);
     if (row && row.notes && row.notes.length) flags.push(['', row.notes.length + ' note' + (row.notes.length > 1 ? 's' : '') + ' today']);
   }
   let estLine = '';
-  if (e && e.over) { estLine = '<div class="est amber">running over the estimate</div>'; sev = sev || 'amber'; }
-  if (e && e.lo != null) { estLine += '<div class="est' + (e.late ? ' amber' : '') + '">' + esc(OL.estimateText(e)) + '</div>'; if (e.late) sev = sev || 'amber'; }
+  if (e && e.over) { estLine = '<div class="est amber">running over the estimate</div>'; alert = alert || 'amber'; }
+  if (e && e.lo != null) { estLine += '<div class="est' + (e.late ? ' amber' : '') + '">' + esc(OL.estimateText(e)) + '</div>'; if (e.late) alert = alert || 'amber'; }
+  // the box tint: what the crew did (crew app close-out); the Customer line: only before the work is closed out
+  const ahead = (S.dayData && S.dayData.date) >= todayStr();
+  const cl = !out.cls && ahead ? OL.customerLine(s.cf, s.ch) : null;
   const win = s.ws ? OL.range12(s.ws, s.we) : OL.range12(s.start, s.end);
-  return '<div class="stop ' + esc(sev) + '" data-cal="' + esc(s.cal) + '" data-id="' + esc(s.id) + '">' +
-    '<div class="h"><span>' + s.n + '. ' + esc(win) + '</span><span>' + esc(s.label) + '</span></div>' +
-    '<div>' + esc(s.customer) + (s.days ? ' <span class="pill">DAY ' + s.day + ' of ' + s.days + '</span>' : '') + (s.callOnly ? ' <span class="pill red">CALL ONLY</span>' : '') + '</div>' +
+  const chips = [];
+  if (s.status) chips.push('<span class="chip' + (s.status === 'LOCKED' ? ' b' : '') + '">' + esc(s.status + (s.status === 'TOLD' ? ' week of ' + s.tw : '')) + '</span>');
+  if (s.days) chips.push('<span class="chip">DAY ' + s.day + ' of ' + s.days + '</span>');
+  if (s.callOnly) chips.push('<span class="chip r">CALL ONLY</span>');
+  if (s.material) chips.push('<span class="chip' + (/ARRIVED|in shop/i.test(s.material) ? ' g' : /B\/O|TBD|ORDERED/i.test(s.material) ? ' y' : '') + '">material: ' + esc(s.material) + '</span>');
+  return '<div class="stop ' + esc(out.cls) + (alert ? ' alert-' + esc(alert) : '') + '" data-cal="' + esc(s.cal) + '" data-id="' + esc(s.id) + '">' +
+    '<div class="hd"><span>' + s.n + '. ' + esc(win) + '</span><span class="wo">' + esc(s.label) + '</span></div>' +
+    '<div class="cust">' + esc(s.customer) + '</div>' +
     '<div class="sub">' + esc(s.line) + (s.town ? ' - ' + esc(s.town) : '') + '</div>' +
-    '<div class="sub">' + esc(s.status ? s.status + (s.status === 'TOLD' ? ' week of ' + s.tw : '') : '') + (s.material ? ' · material: ' + esc(s.material) : '') + (s.ws && (s.ws !== s.start || s.we !== s.end) ? ' · block ' + esc(OL.range12(s.start, s.end)) : '') + '</div>' +
+    (out.text ? '<div class="outcome ' + esc(out.cls) + '">' + (out.cls === 'done' ? '&#10003; ' : '') + esc(out.text) + '</div>' : '') +
+    (cl ? '<div class="cline ' + cl.cls + '"><span class="dot"></span>' + esc(cl.text) + (cl.how ? '<span class="how">' + esc(cl.how) + '</span>' : '') + '</div>' : '') +
+    (chips.length ? '<div class="chips">' + chips.join('') + (s.ws && (s.ws !== s.start || s.we !== s.end) ? '<span class="chip">block ' + esc(OL.range12(s.start, s.end)) + '</span>' : '') + '</div>' : '') +
     (s.reminder ? '<div class="flag' + (/^No/.test(s.reminder) ? ' amber' : '') + '">' + esc(s.reminder) + '</div>' : '') +
     (live ? '<div class="live">' + live + '</div>' : '') + estLine +
     flags.map(f => '<div class="flag ' + f[0] + '">' + esc(f[1]) + '</div>').join('') + '</div>';
