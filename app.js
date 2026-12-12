@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.2.2';
+const VERSION = '1.3';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -125,6 +125,7 @@ $('#people').addEventListener('click', e => {
     const p = list[+f.dataset.forget];
     if (!confirm('Forget ' + (p.name || 'this saved link') + ' on this computer?\n\nThey will need their private link from Colby again.')) return;
     ST.people = ST.people.filter(x => x.k !== p.k);
+    dropSaved(p.k);
     if (p.k === KEY) { useKey(''); S.user = ''; $('#who').textContent = ''; }
     saveST();
     showPeople();
@@ -400,19 +401,69 @@ $('#refresh').addEventListener('click', () => loadDay(S.day, true));
 $('#print').addEventListener('click', () => window.print());
 
 let daySeq = 0;
-async function loadDay(day) {
+/* ---------- 12/12 speed: days already loaded are shown at once, then brought up to date ----------
+   DAYS: this visit's copies {date: {j, at}}. Saved copies (this computer, per person, last 8 days looked at) are
+   shown only once the person is signed in this visit (S.user), so a PIN still guards them. */
+const DAYS = {};
+const SAVED = 'agm-office-days';
+const keyTag = k => { let h = 5381; for (let i = 0; i < k.length; i++) h = ((h * 33) ^ k.charCodeAt(i)) >>> 0; return h.toString(36); };
+function savedAll() { try { return JSON.parse(localStorage.getItem(SAVED) || '{}'); } catch (e) { return {}; } }
+function savedDay(day) { const m = savedAll()[keyTag(KEY)]; return m && m[day] || null; }
+function saveDay(day, j, at) {
+  const all = savedAll(), t = keyTag(KEY), m = all[t] = all[t] || {};
+  m[day] = { j, at };
+  Object.keys(m).sort((a, b) => m[b].at - m[a].at).slice(8).forEach(d => delete m[d]);
+  try { localStorage.setItem(SAVED, JSON.stringify(all)); } catch (e) { /* full or private window: this visit only */ }
+}
+function dropSaved(k) { const all = savedAll(); delete all[keyTag(k)]; try { localStorage.setItem(SAVED, JSON.stringify(all)); } catch (e) { /* fine */ } }
+function copyOf(day) {
+  const mem = DAYS[day];
+  if (mem && mem.k === KEY) return mem;
+  if (!S.user) return null;   // not signed in yet this visit: show nothing saved
+  const s = savedDay(day);
+  return s ? { j: s.j, at: s.at, k: KEY, saved: true } : null;
+}
+async function fetchDay(day) {
+  const k = KEY, j = await api('day', { date: day }, 45000), at = Date.now();
+  if (k !== KEY) throw new Error('switched');
+  DAYS[day] = { j, at, k };
+  saveDay(day, j, at);
+  return DAYS[day];
+}
+
+async function loadDay(day, fresh) {
   S.day = day;
   const seq = ++daySeq;
   $('#dayname').textContent = OL.dayLong(day) + (day === todayStr() ? ' (today)' : '');
   navDates(day);
-  if (!S.dayData || S.dayData.date !== day) $('#columns').innerHTML = '<p class="hint">Loading...</p>';
+  const c = copyOf(day);
+  if (c) {
+    S.dayData = c.j; S.crew = c.j.crew; S.copyAt = c.at; S.copySaved = !!c.saved;
+    renderDay(); stamp();
+    // loaded (or loaded ahead) under 45 seconds ago in this visit: nothing newer to fetch yet
+    if (!fresh && !c.saved && Date.now() - c.at < 45000) { S.dayAt = c.at; S.copyAt = 0; S.lastOk = c.at; S.failing = false; stamp(); aheadFrom(day); return; }
+  } else if (!S.dayData || S.dayData.date !== day) { S.copyAt = 0; $('#columns').innerHTML = '<p class="hint">Loading...</p>'; }
   try {
-    const j = await api('day', { date: day }, 45000);
+    const d = await fetchDay(day);
     if (seq !== daySeq) return;
-    S.dayData = j; S.crew = j.crew; S.dayAt = Date.now();
+    S.dayData = d.j; S.crew = d.j.crew; S.dayAt = d.at; S.copyAt = 0;
     ok();
     renderDay();
-  } catch (err) { if (seq === daySeq) { fail(); if (!S.dayData) $('#columns').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; } }
+    aheadFrom(day);
+  } catch (err) { if (seq === daySeq && err.message !== 'switched') { fail(); if (!S.dayData) $('#columns').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; } }
+}
+
+/** Load ahead, one at a time, the days the buttons go to (the day before, the day after, today, the next work day). */
+let aheadRun = 0;
+async function aheadFrom(day) {
+  const run = ++aheadRun;
+  const want = [shift(day, 1), nextWorkday(), todayStr(), shift(day, -1)].filter((d, i, a) => d !== day && a.indexOf(d) === i);
+  for (const d of want) {
+    if (run !== aheadRun || document.visibilityState !== 'visible' || !S.user) return;
+    const m = DAYS[d];
+    if (m && m.k === KEY && Date.now() - m.at < 4 * 60000) continue;
+    try { await fetchDay(d); } catch (e) { return; }
+  }
 }
 
 function ok() { S.lastOk = Date.now(); S.failing = false; stamp(); }
@@ -420,7 +471,9 @@ function fail() { S.failing = true; stamp(); }
 function stamp() {
   const el = $('#stamp');
   const d = new Date(S.lastOk || Date.now());
-  el.textContent = S.failing ? 'not updating - refresh' : 'Updated ' + OL.t12(OL.hhmm(d.getHours() * 60 + d.getMinutes())).replace(/ (AM|PM)$/, '');
+  const hm = x => OL.t12(OL.hhmm(x.getHours() * 60 + x.getMinutes())).replace(/ (AM|PM)$/, '');
+  if (S.copyAt && S.tab === 'today') { el.textContent = (S.failing ? 'not updating - showing ' : 'Updating... showing ') + (S.copySaved ? 'saved ' : '') + 'copy from ' + hm(new Date(S.copyAt)); el.classList.toggle('bad', S.failing); return; }
+  el.textContent = S.failing ? 'not updating - refresh' : 'Updated ' + hm(d);
   el.classList.toggle('bad', S.failing);
 }
 
@@ -511,7 +564,10 @@ async function start() {
   if (!KEY || !DEPLOY) { showPeople(); return; }
   $('#lookup').hidden = S.tab !== 'lookup';
   $('#today').hidden = S.tab !== 'today';
-  try { await api('me', {}); } catch (err) { if (err.message !== 'not allowed' && err.message !== 'PIN needed') toast(err.message); }
-  if ($('#signin').hidden) setTab(S.tab);   // after a PIN, closePanel() loads it
+  // the day and the sign-in check go out together (12/12 speed); a saved copy waits for the check (copyOf)
+  const me = api('me', {}).then(() => { if (S.tab === 'today' && $('#signin').hidden && !S.dayAt && S.day) { const c = copyOf(S.day); if (c && !S.dayData) { S.dayData = c.j; S.crew = c.j.crew; S.copyAt = c.at; S.copySaved = true; renderDay(); stamp(); } } })
+    .catch(err => { if (err.message !== 'not allowed' && err.message !== 'PIN needed') toast(err.message); });
+  if (S.tab === 'today') loadDay(S.day); else setTab(S.tab);
+  await me;
 }
 start();
