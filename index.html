@@ -7,14 +7,14 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>AGM Office</title>
-<link rel="stylesheet" href="style.css?v=1.2.1">
+<link rel="stylesheet" href="style.css?v=1.2.2">
 </head>
 <body>
 <header class="top">
   <div class="brand">AGM Office</div>
   <nav class="tabs" role="tablist">
-    <button id="tab-lookup" class="tab on" role="tab" aria-selected="true" data-tab="lookup">Look up</button>
-    <button id="tab-today" class="tab" role="tab" aria-selected="false" data-tab="today">Today</button>
+    <button id="tab-lookup" class="tab" role="tab" aria-selected="false" data-tab="lookup">Look up</button>
+    <button id="tab-today" class="tab on" role="tab" aria-selected="true" data-tab="today">Today</button>
   </nav>
   <div class="who"><span id="who"></span> <a href="#" id="switch">Switch</a></div>
 </header>
@@ -39,7 +39,7 @@
     <p><button type="button" id="signin-cancel" class="ghost" hidden>Cancel</button></p>
   </section>
 
-  <section id="lookup" class="pane">
+  <section id="lookup" class="pane" hidden>
     <form id="search-form" class="searchbar" autocomplete="off">
       <input id="q" type="search" placeholder="Name, WO, quote #, address, phone, email, company / development / unit, supplier PO" aria-label="Search">
       <button>Search</button>
@@ -51,7 +51,7 @@
     </div>
   </section>
 
-  <section id="today" class="pane" hidden>
+  <section id="today" class="pane">
     <div class="daybar">
       <button id="prev" class="nav" title="Previous day">&#8592; Prev<small id="prev-d"></small></button>
       <button id="go-today" class="nav">Today<small id="today-d"></small></button>
@@ -75,7 +75,7 @@
 </div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="logic.js?v=1.2.1"></script>
-<script src="app.js?v=1.2.1"></script>
+<script src="logic.js?v=1.2.2"></script>
+<script src="app.js?v=1.2.2"></script>
 </body>
 </html>

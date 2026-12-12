@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.2.1';
+const VERSION = '1.2.2';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -44,7 +44,8 @@ const todayStr = () => OL.ymd(new Date());
 /** "Sat 3/1/25" when the date is not this year */
 const dateLbl = s => OL.dayShort(s) + (String(s).slice(0, 4) !== String(new Date().getFullYear()) ? '/' + String(s).slice(2, 4) : '');
 const shift = (s, n) => { const d = OL.toDate(s); d.setDate(d.getDate() + n); return OL.ymd(d); };
-const S = { tab: 'lookup', user: '', role: '', day: todayStr(), dayData: null, crew: null, lastOk: 0, failing: false, results: [], sel: -1, job: null };
+const S = { tab: 'today',   // home page = Today (Colby 12/12)
+  user: '', role: '', day: todayStr(), dayData: null, crew: null, lastOk: 0, failing: false, results: [], sel: -1, job: null };
 
 function toast(msg) {
   const t = $('#toast');
@@ -511,6 +512,6 @@ async function start() {
   $('#lookup').hidden = S.tab !== 'lookup';
   $('#today').hidden = S.tab !== 'today';
   try { await api('me', {}); } catch (err) { if (err.message !== 'not allowed' && err.message !== 'PIN needed') toast(err.message); }
-  if (S.tab === 'lookup') $('#q').focus();
+  if ($('#signin').hidden) setTab(S.tab);   // after a PIN, closePanel() loads it
 }
 start();
