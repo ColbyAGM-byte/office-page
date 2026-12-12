@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>AGM Office - how to use it</title>
+<link rel="stylesheet" href="style.css?v=1.3">
+<style>
+  body { background:#fff; }
+  .help { max-width:880px; margin:0 auto; padding:18px 22px 30px; }
+  .help h1 { font-size:22px; margin:0 0 2px; }
+  .help h2 { font-size:16px; margin:18px 0 6px; padding-bottom:3px; border-bottom:2px solid var(--blue2); color:var(--blue); }
+  .help p, .help li { margin:4px 0; }
+  .help ul { margin:4px 0; padding-left:20px; }
+  .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px 22px; }
+  .key { display:grid; grid-template-columns:150px 1fr; gap:6px 10px; align-items:center; }
+  .sw { border-radius:8px; padding:4px 8px; font-size:12px; font-weight:700; border:2px solid; text-align:center; }
+  .sw.done { background:#e3f4ea; border-color:#8cc5a2; color:var(--ok); }
+  .sw.part { background:#fff1d6; border-color:#e2b866; color:var(--warn); }
+  .sw.ret { background:#fde3e1; border-color:#e0a39b; color:var(--bad); }
+  .sw.canc { background:#e9edf2; border-color:#c9d1db; color:var(--soft); }
+  .sw.plain { background:#e8f0fa; border-color:#cdd6e2; color:var(--ink); }
+  .cl { display:flex; align-items:center; gap:6px; font-size:12px; font-weight:700; padding:4px 8px; border-radius:8px; }
+  .cl.g { background:var(--okbg); color:var(--ok); } .cl.y { background:var(--warnbg); color:var(--warn); } .cl.r { background:var(--badbg); color:var(--bad); }
+  .edge { border:1px solid var(--line); border-radius:8px; padding:4px 8px; font-size:12px; font-weight:700; box-shadow:inset 5px 0 0 var(--warn); }
+  .tip { background:var(--okbg); border-left:4px solid var(--ok); padding:8px 12px; border-radius:6px; margin:8px 0; }
+  .tip.warn { background:var(--warnbg); border-left-color:var(--warn); }
+  kbd { font:inherit; font-size:12px; border:1px solid #b9c2cf; border-bottom-width:2px; border-radius:4px; padding:0 5px; background:#f7f8fa; }
+  .ex { font-family:Consolas, monospace; font-size:13px; background:#f4f6f9; padding:2px 6px; border-radius:4px; }
+  .top-actions { float:right; }
+  @media (max-width:700px) { .grid2 { grid-template-columns:1fr; } .key { grid-template-columns:1fr; } }
+  @media print { .top-actions { display:none; } .help { padding:0; max-width:none; } .help h2 { margin-top:10px; } body { font-size:11.5px; } }
+</style>
+</head>
+<body>
+<div class="help">
+  <div class="top-actions"><button onclick="window.print()">Print this</button></div>
+  <h1>AGM Office page - how to use it</h1>
+  <p class="hint">Two tabs: <b>Today</b> (the crews' day, live) and <b>Look up</b> (any job). The page only reads the calendars and the crew app - nothing you do here changes a job.</p>
+
+  <h2>Signing in</h2>
+  <div class="grid2">
+    <div>
+      <ul>
+        <li><b>First time on a computer:</b> open the private link Colby sends you. The computer remembers you after that - just open the page.</li>
+        <li><b>Shared computer:</b> click <b>Switch</b> (top right) and pick your name. Nothing changes until you pick one.</li>
+        <li><b>PIN:</b> if you have one, type your 4 digits after picking your name. 5 wrong tries locks your name for 15 minutes.</li>
+      </ul>
+    </div>
+    <div>
+      <ul>
+        <li><b>Forget</b> (next to a name) removes that person from this computer. It asks first. They need their link again.</li>
+        <li>Your private link is yours: don't email, text or share it. If it gets out, tell Colby and he turns it off.</li>
+        <li>"<i>That link is not allowed</i>" = the link was turned off. Ask Colby.</li>
+      </ul>
+    </div>
+  </div>
+
+  <h2>Today - moving between days</h2>
+  <p><b>&#8592; Prev</b> / <b>Next &#8594;</b> one day at a time · <b>Today</b> · <b>Tomorrow</b> = the next work day (skips the weekend) · <b>&#128197; Calendar</b> = jump to any date. The small date under each button is where it goes.</p>
+  <p>Days you just looked at come up instantly. The stamp next to the date says how fresh it is: <span class="ex">Updated 9:42</span>, or <span class="ex">Updating... showing saved copy from 9:30</span> for a second while it catches up. <b>Refresh now</b> loads it again; <b>Print day sheet</b> prints the day.</p>
+  <p>Only today's date updates by itself (every minute while the page is open). Calendar changes can take up to about 10 minutes to show.</p>
+
+  <h2>Reading a job box</h2>
+  <div class="grid2">
+    <div>
+      <p><b>The box color = what the crew did</b> (from the crew app close-out):</p>
+      <div class="key">
+        <span class="sw plain">no color</span><span>not closed out yet</span>
+        <span class="sw done">&#10003; green</span><span>Done - install / measure / job complete</span>
+        <span class="sw part">yellow</span><span>Partly done - reason and what's still needed</span>
+        <span class="sw ret">red</span><span>Not done - a return trip is needed</span>
+        <span class="sw canc">grey</span><span>Customer canceled</span>
+      </div>
+    </div>
+    <div>
+      <p><b>The Customer line = does the customer know this date?</b> (shows until the crew closes the job out)</p>
+      <div class="key">
+        <span class="cl g">&#9679; Customer confirmed</span><span>a note says "confirmed" for this date</span>
+        <span class="cl y">&#9679; Sent - no reply yet</span><span>confirmation emailed, or left a message / texted / called</span>
+        <span class="cl r">&#9679; Not contacted yet</span><span>nothing logged for this date</span>
+      </div>
+    </div>
+  </div>
+  <div class="tip"><b>To turn a job green:</b> in the event's CUSTOMER AND STAFF COMMUNICATION section, write a dated note with the word <b>confirmed</b> - e.g. <span class="ex">12/14 Amy: confirmed by phone with Joyce for 12/16</span>. Notes like "LM", "texted" or "called" make it yellow, not green. A confirmation for an <i>old</i> date doesn't count after a job is moved.</div>
+  <div class="grid2">
+    <div>
+      <p><b>Live crew status</b> (today only): <i>Not started</i> · <i>On site since 8:05</i> · <i>Done 9:40</i> · <i>Likely there 10:25-10:55</i> (the page's guess from the crew's progress and drive time).</p>
+      <p><b>Small tags:</b> LOCKED / GREY / TOLD week of · material (green = arrived, yellow = ordered / back-ordered) · DAY 2 of 3 · <span class="pill red">CALL ONLY</span></p>
+    </div>
+    <div>
+      <p><b>A colored left edge means "look at this now":</b></p>
+      <div class="key">
+        <span class="edge">amber edge</span><span>running over the estimate, running late, or needs a close-out</span>
+      </div>
+      <p>A red edge = late: the arrival window ended with no Time in. The colored strip at the top of Today is the crews' activity, newest first (red / amber = a problem).</p>
+    </div>
+  </div>
+  <p>Click any job box to open it in Look up.</p>
+
+  <h2>Look up</h2>
+  <ul>
+    <li>Type a <b>name, WO, quote #, address, phone, email, company / development / unit, or supplier PO</b> and press <kbd>Enter</kbd>. <kbd>&#8593;</kbd> <kbd>&#8595;</kbd> move through results, <kbd>Enter</kbd> opens one. <b>Search older</b> also looks past 12 months (slower).</li>
+    <li>Each result lists its visits with a chip: green Completed, yellow Partly, grey cancelled, or the Customer dot for upcoming visits.</li>
+    <li>The job view shows: visits, Office notes, material, the crew app's days (times, close-outs, notes, photos), the event details and communication, other jobs at the same customer / address, and feedback.</li>
+    <li><b>Ready-to-use messages:</b> <b>Copy subject</b> / <b>Copy email</b> / <b>Copy text</b>, then paste into a <b>new email from info@</b> (or a text). The page never sends anything itself.</li>
+    <li><b>Open event</b> opens the Google Calendar event - that's where you add notes.</li>
+  </ul>
+
+  <h2>If something looks wrong</h2>
+  <ul>
+    <li>Stamp says <span class="ex" style="color:var(--bad)">not updating - refresh</span>: click <b>Refresh now</b>; if it stays, check the internet.</li>
+    <li>The page looks old or a new button is missing: press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> once.</li>
+    <li>A job's color or Customer line looks wrong: tell Colby which WO - the page reads only what's written on the event.</li>
+  </ul>
+</div>
+</body>
+</html>
