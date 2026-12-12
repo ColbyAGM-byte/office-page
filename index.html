@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>AGM Office</title>
-<link rel="stylesheet" href="style.css?v=1.2">
+<link rel="stylesheet" href="style.css?v=1.2.1">
 </head>
 <body>
 <header class="top">
@@ -53,10 +53,11 @@
 
   <section id="today" class="pane" hidden>
     <div class="daybar">
-      <button id="prev" title="Previous day">&#8592; Prev</button>
-      <button id="go-today">Today</button>
-      <button id="next" title="Next day">Next &#8594;</button>
-      <button id="go-tomorrow">Tomorrow</button>
+      <button id="prev" class="nav" title="Previous day">&#8592; Prev<small id="prev-d"></small></button>
+      <button id="go-today" class="nav">Today<small id="today-d"></small></button>
+      <button id="next" class="nav" title="Next day">Next &#8594;<small id="next-d"></small></button>
+      <button id="go-tomorrow" class="nav" title="Next work day">Tomorrow<small id="tomorrow-d"></small></button>
+      <span class="pickwrap"><button id="pick" class="nav" title="Pick any date">&#128197; Calendar<small>pick a date</small></button><input type="date" id="pick-date" tabindex="-1" aria-label="Pick a date"></span>
       <h2 id="dayname"></h2>
       <span id="stamp" class="stamp"></span>
       <button id="refresh" class="ghost">Refresh now</button>
@@ -74,7 +75,7 @@
 </div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="logic.js?v=1.2"></script>
-<script src="app.js?v=1.2"></script>
+<script src="logic.js?v=1.2.1"></script>
+<script src="app.js?v=1.2.1"></script>
 </body>
 </html>

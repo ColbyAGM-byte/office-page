@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.2';
+const VERSION = '1.2.1';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -377,7 +377,24 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#viewer')
 $('#prev').addEventListener('click', () => loadDay(shift(S.day, -1)));
 $('#next').addEventListener('click', () => loadDay(shift(S.day, 1)));
 $('#go-today').addEventListener('click', () => loadDay(todayStr()));
-$('#go-tomorrow').addEventListener('click', () => { let d = shift(todayStr(), 1); while ([0, 6].includes(OL.toDate(d).getDay())) d = shift(d, 1); loadDay(d); });
+function nextWorkday() { let d = shift(todayStr(), 1); while ([0, 6].includes(OL.toDate(d).getDay())) d = shift(d, 1); return d; }
+$('#go-tomorrow').addEventListener('click', () => loadDay(nextWorkday()));
+// calendar: the browser's own date picker; any day, back or ahead
+$('#pick').addEventListener('click', () => {
+  const p = $('#pick-date'); p.value = S.day || todayStr();
+  try { p.showPicker(); } catch (err) { p.focus(); p.click(); }
+});
+$('#pick-date').addEventListener('change', e => { if (/^\d{4}-\d{2}-\d{2}$/.test(e.target.value)) loadDay(e.target.value); });
+/** The date under each button, and which button is the day shown. */
+function navDates(day) {
+  const t = todayStr(), tm = nextWorkday();
+  $('#prev-d').textContent = OL.dayShort(shift(day, -1));
+  $('#next-d').textContent = OL.dayShort(shift(day, 1));
+  $('#today-d').textContent = OL.dayShort(t);
+  $('#tomorrow-d').textContent = OL.dayShort(tm);
+  $('#go-today').classList.toggle('on', day === t);
+  $('#go-tomorrow').classList.toggle('on', day === tm);
+}
 $('#refresh').addEventListener('click', () => loadDay(S.day, true));
 $('#print').addEventListener('click', () => window.print());
 
@@ -386,6 +403,7 @@ async function loadDay(day) {
   S.day = day;
   const seq = ++daySeq;
   $('#dayname').textContent = OL.dayLong(day) + (day === todayStr() ? ' (today)' : '');
+  navDates(day);
   if (!S.dayData || S.dayData.date !== day) $('#columns').innerHTML = '<p class="hint">Loading...</p>';
   try {
     const j = await api('day', { date: day }, 45000);
