@@ -1,0 +1,166 @@
+// Node tests for logic.js (made-up jobs only - no customer data). Run: node tests/logic.test.js
+// Brief tests 4 (contractor message), 10 (arrival estimate), 13 (grey vs locked), plus live status and message rules.
+'use strict';
+const assert = require('assert');
+const OL = require('../logic.js');
+
+let failed = 0, passed = 0;
+function test(name, fn) {
+  try { fn(); passed++; console.log('ok   ' + name); }
+  catch (e) { failed++; console.log('FAIL ' + name + '\n     ' + (e && e.message)); }
+}
+const M = OL.mins;
+
+/* ---------- arrival estimate ---------- */
+const stops = [
+  { id: 'a', start: '08:00', end: '12:00', ws: '08:00', we: '09:30', est: 90, address: 'A St', customer: 'Smith' },
+  { id: 'b', start: '12:00', end: '15:00', est: 60, address: 'B St', customer: 'Jones' },
+  { id: 'c', start: '15:00', end: '17:00', est: null, address: 'C St', customer: 'Brown' }
+];
+const drive = { 'A St→B St': { min: 8, guessed: false } };
+
+test('10a. no Time in yet: first stop at its window start, "not started yet"', () => {
+  const e = OL.estimate(stops, {}, drive, M('07:30'));
+  assert.strictEqual(e.a.notStarted, true);
+  assert.strictEqual(e.a.lo, M('07:45')); assert.strictEqual(e.a.hi, M('08:15'));
+  assert.ok(OL.estimateText(e.a).includes('not started yet'));
+});
+test('10b. Time in on the first stop: next stop = Time in + estimate + drive + 5, +-15', () => {
+  const e = OL.estimate(stops, { a: { tin: '08:30' } }, drive, M('09:00'));
+  // 8:30 + 90 = 10:00, + 8 drive + 5 = 10:13 -> 9:58-10:28
+  assert.strictEqual(e.b.at, M('10:13'));
+  assert.strictEqual(e.b.lo, M('09:58')); assert.strictEqual(e.b.hi, M('10:28'));
+  assert.strictEqual(e.b.after, 'Smith'); assert.strictEqual(e.b.drive, 8);
+  assert.ok(OL.estimateText(e.b).startsWith('Likely there 9:58-10:28 AM (after Smith, 8 min drive)'), OL.estimateText(e.b));
+  assert.strictEqual(e.b.early, true, 'before its 12:00 window -> may be early');
+  // later stop: chained, +-30, guessed drive (no Maps entry) = 20
+  // 10:13 + 60 + 20 + 5 = 11:38
+  assert.strictEqual(e.c.at, M('11:38')); assert.strictEqual(e.c.hi - e.c.lo, 60); assert.strictEqual(e.c.guessed, true);
+  assert.ok(OL.estimateText(e.c).includes('drive time guessed'));
+});
+test('10c. past the estimate: "running over" and finish = now + 15', () => {
+  const e = OL.estimate(stops, { a: { tin: '08:00' } }, drive, M('10:30'));
+  assert.strictEqual(e.a.over, true);
+  assert.strictEqual(e.b.at, M('10:45') + 8 + 5);
+});
+test('10d. timed out: the next stop chains from Time out', () => {
+  const e = OL.estimate(stops, { a: { tin: '08:00', tout: '09:00' } }, drive, M('09:05'));
+  assert.strictEqual(e.b.at, M('09:13'));
+});
+test('10e. estimate after the window -> likely late (amber)', () => {
+  const e = OL.estimate([stops[0], Object.assign({}, stops[1], { ws: '10:00', we: '11:00' })], { a: { tin: '10:00' } }, drive, M('10:10'));
+  assert.strictEqual(e.b.late, true);
+  assert.ok(OL.estimateText(e.b).includes('likely late - call the customer'));
+});
+
+/* ---------- live status ---------- */
+test('stop status: not started / on site / done / late / no live status / needs close-out', () => {
+  const s = { start: '08:00', end: '10:00' };
+  assert.strictEqual(OL.stopStatus(s, null, M('07:00'), true).text, 'Not started');
+  assert.strictEqual(OL.stopStatus(s, { tin: '10:12', tinE: true }, M('10:20'), true).text, 'On site since 10:12 AM');
+  assert.strictEqual(OL.stopStatus(s, { tin: '10:12', tinE: true }, M('10:20'), true).changed, true);
+  assert.strictEqual(OL.stopStatus(s, null, M('10:30'), true).sev, 'red');
+  assert.strictEqual(OL.stopStatus(s, null, M('10:30'), false).text, 'no live status');
+  assert.strictEqual(OL.stopStatus(s, { tin: '09:00' }, M('17:05'), true).needsClose, true);
+  const c = OL.stopStatus(s, { tin: '09:00', close: { text: 'Partly - material missing', sev: 'amber', t: '11:20' } }, M('11:30'), true);
+  assert.strictEqual(c.sev, 'amber'); assert.ok(c.text.startsWith('Partly'));
+});
+
+/* ---------- messages ---------- */
+function job(o) {
+  const m = Object.assign({
+    wo: '194421', customer: 'Smith', contact: { name: 'Bob Smith', phone: '8435550101', email: 'bob@example.com' },
+    site: '', siteContact: null, address: '1 Main St, Conway, SC 29526', description: 'Install shower door - $1,250.00 total',
+    seawatch: false, pickup: false, callOnly: false, noEmail: false, upcoming: [], readyWhen: false, material: ''
+  }, o.msg || {});
+  return { msg: m, event: { status: o.status || {}, sent: o.sent || [] } };
+}
+const ids = r => r.offered.map(x => x.id);
+
+test('13. GREY job: no Scheduled message; Not set yet offered; draft-waiting note inside 5 working days', () => {
+  const r = OL.messages(job({ msg: { upcoming: [{ date: '2026-12-15', start: '08:00', end: '10:00', status: 'GREY' }] }, status: { word: 'GREY' } }), '2026-12-12');
+  assert.ok(!ids(r).includes('conf')); assert.ok(ids(r).includes('notset'));
+  assert.ok(r.notes.includes('A confirmation draft is waiting in info@ - send that draft.'));
+  const far = OL.messages(job({ msg: { upcoming: [{ date: '2027-01-15', start: '08:00', end: '10:00', status: 'GREY' }] }, status: { word: 'GREY' } }), '2026-12-12');
+  assert.ok(far.notes.includes('Not told yet - the confirmation goes from the system.'));
+  assert.ok(!/12\/15|December|2027|January/.test(r.offered[0].body), 'never a date for a grey job');
+});
+test('13. LOCKED job with a matching logged confirmation offers Scheduled (exact subject, window from STATUS)', () => {
+  const r = OL.messages(job({
+    msg: { upcoming: [{ date: '2026-12-15', start: '08:00', end: '12:00', ws: '08:00', we: '09:30', status: 'LOCKED' }] },
+    status: { word: 'LOCKED' }, sent: [{ on: '12/9/26', kind: 'conf', what: 'Tue 12/15, 8:00-9:30 AM' }]
+  }), '2026-12-12');
+  const c = r.offered.find(x => x.id === 'conf');
+  assert.ok(c, JSON.stringify(r));
+  assert.strictEqual(c.subject, 'APPOINTMENT CONFIRMATION, AGM-GLASS (WO 194421)');
+  assert.ok(c.body.includes('Tuesday, December 15\n8:00 - 9:30 AM'), c.body);
+  assert.ok(c.body.endsWith('AGM-Glass'));
+  assert.ok(!c.body.includes('$'), 'no prices');
+  assert.ok(c.text.includes('Tue 12/15, 8:00-9:30 AM'));
+});
+test('New time: LOCKED, told a different window -> TIME FRAME CHANGE with "Call first"', () => {
+  const r = OL.messages(job({
+    msg: { upcoming: [{ date: '2026-12-16', start: '10:00', end: '13:00', ws: '10:00', we: '11:30', status: 'LOCKED' }] },
+    status: { word: 'LOCKED' }, sent: [{ on: '12/9/26', kind: 'conf', what: 'Tue 12/15, 8:00-9:30 AM' }]
+  }), '2026-12-12');
+  const t = r.offered.find(x => x.id === 'tfc');
+  assert.ok(t); assert.ok(!ids(r).includes('conf'));
+  assert.ok(t.subject.endsWith(' - TIME FRAME CHANGE'));
+  assert.ok(t.body.startsWith('PLEASE NOTE: YOUR APPOINTMENT TIME FRAME HAS CHANGED'));
+  assert.ok(t.note.startsWith('Call first'));
+});
+test('LOCKED by phone with no confirmation logged: no re-send', () => {
+  const r = OL.messages(job({ msg: { upcoming: [{ date: '2026-12-15', start: '08:00', end: '10:00', ws: '08:00', we: '09:30', status: 'LOCKED' }] }, status: { word: 'LOCKED' } }), '2026-12-12');
+  assert.deepStrictEqual(ids(r), []);
+});
+test('multi-day job names every day', () => {
+  const r = OL.messages(job({
+    msg: { upcoming: [{ date: '2026-12-15', start: '08:00', end: '12:00', ws: '08:00', we: '09:30', status: 'LOCKED' }, { date: '2026-12-16', start: '08:00', end: '12:00', ws: '08:00', we: '09:30', status: 'LOCKED' }] },
+    status: { word: 'LOCKED' }, sent: [{ on: '12/9/26', kind: 'conf', what: 'Tue 12/15, 8:00-9:30 AM' }]
+  }), '2026-12-12');
+  const c = r.offered.find(x => x.id === 'conf');
+  assert.ok(c.body.includes('Tuesday, December 15') && c.body.includes('Wednesday, December 16'));
+});
+test('4. contractor job: addressed to the contractor\'s contact, no homeowner, no price', () => {
+  const r = OL.messages(job({
+    msg: { customer: 'Boomer Custom Builders', contact: { name: 'Boomer', phone: '7048981268', email: 'boomer@example.com' }, site: 'Margate - Unit 4', description: 'Install 3 shower doors $4,200' },
+    status: { word: 'GREY' }, sent: [{ on: '12/1/26', kind: 'rr', what: '' }]
+  }), '2026-12-12');
+  assert.strictEqual(r.to, 'Boomer <boomer@example.com>');
+  r.offered.forEach(o => { assert.ok(!o.body.includes('$') && !o.body.includes('4,200'), o.id); assert.ok(!/homeowner/i.test(o.body)); });
+  const rr = r.offered.find(x => x.id === 'rr');
+  assert.ok(rr.body.includes('Customer: Boomer') && rr.body.includes('Location: Margate - Unit 4, 1 Main St'));
+});
+test('never offered: Seawatch, pickups, CALL ONLY, no email', () => {
+  assert.deepStrictEqual(OL.messages(job({ msg: { seawatch: true }, status: { word: 'LOCKED' } }), '2026-12-12').offered, []);
+  assert.deepStrictEqual(OL.messages(job({ msg: { pickup: true }, status: { word: 'GREY' } }), '2026-12-12').offered, []);
+  const co = OL.messages(job({ msg: { callOnly: true }, status: { word: 'GREY' } }), '2026-12-12');
+  assert.deepStrictEqual(co.offered, []); assert.ok(co.notes[0].startsWith('Call only'));
+  assert.deepStrictEqual(OL.messages(job({ msg: { noEmail: true }, status: { word: 'GREY' } }), '2026-12-12').offered, []);
+});
+test('planned week (TOLD WEEK OF) and waiting on material', () => {
+  const r = OL.messages(job({ msg: { upcoming: [{ date: '2026-12-16', start: '08:00', end: '10:00', status: 'TOLD', tw: '12/14' }], readyWhen: true }, status: { word: 'TOLD', week: '12/14' } }), '2026-12-12');
+  const w = r.offered.find(x => x.id === 'week');
+  assert.ok(w.body.startsWith('Your job is planned for the week of Monday, December 14.'));
+  assert.strictEqual(w.subject, 'PLANNED WEEK, AGM-GLASS (WO 194421)');
+  const mat = r.offered.find(x => x.id === 'material');
+  assert.ok(mat && mat.subject === 'JOB UPDATE, AGM-GLASS (WO 194421)');
+  ['B/O', 'ORDERED', 'TBD'].forEach(st => assert.ok(OL.messages(job({ msg: { material: st }, status: { word: 'GREY' } }), '2026-12-12').offered.some(x => x.id === 'material'), st));
+  assert.ok(!OL.messages(job({ msg: { material: 'ship 12/3' }, status: { word: 'GREY' } }), '2026-12-12').offered.some(x => x.id === 'material'));
+  assert.ok(!OL.messages(job({ msg: { readyWhen: true, material: 'ARRIVED' }, status: { word: 'GREY' } }), '2026-12-12').offered.some(x => x.id === 'material'));
+});
+test('every message: AGM-Glass sign-off, divider of ten hyphens, contact line, no person named', () => {
+  const r = OL.messages(job({ msg: { upcoming: [{ date: '2026-12-15', start: '08:00', end: '10:00', ws: '08:00', we: '09:30', status: 'LOCKED' }], readyWhen: true },
+    status: { word: 'LOCKED' }, sent: [{ on: '12/1/26', kind: 'rr' }, { on: '12/9/26', kind: 'conf', what: 'Tue 12/15, 8:00-9:30 AM' }] }), '2026-12-12');
+  assert.ok(r.offered.length >= 3);
+  r.offered.forEach(o => {
+    assert.ok(o.body.endsWith('\nAGM-Glass'), o.id);
+    assert.ok(o.body.includes('\n----------\n'), o.id);
+    assert.ok(o.body.includes('843-650-2468'), o.id);
+    assert.ok(!/Colby|Doris|Pam/.test(o.body), o.id);
+    assert.ok(o.text.startsWith('AGM-Glass: ') && o.text.endsWith('Call 843-650-2468.'), o.id);
+  });
+});
+
+console.log('\n' + passed + ' passed, ' + failed + ' failed');
+process.exit(failed ? 1 : 0);

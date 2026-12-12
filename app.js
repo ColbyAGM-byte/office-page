@@ -1,0 +1,398 @@
+// AGM Office Page v1.0 (Phase 1, 12/12/2026) - read only: Look up, Today, live crew status, arrival estimate,
+// ready-to-use messages (Copy only), Open event. Nothing here writes to a calendar, ticket, crew app sheet or customer.
+// No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
+'use strict';
+
+const VERSION = '1.0';
+const STORE = 'agm-office';
+const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
+const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
+const HOURS = [7 * 60 + 30, 17 * 60 + 30];   // 7:30 AM - 5:30 PM (Colby 12/12)
+
+/* ---------- the key: in the link once, then saved here and taken out of the address bar at once ---------- */
+let KEY = '', DEPLOY = '';
+(function takeKey() {
+  const P = new URLSearchParams(location.search);
+  const k = P.get('k') || '', a = P.get('a') || '';
+  if (k || a) history.replaceState(null, '', location.pathname);   // never left in the address bar or history
+  try {
+    if (k && a) localStorage.setItem(STORE, JSON.stringify({ k, a }));
+    const s = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (s) { KEY = s.k; DEPLOY = s.a; }
+  } catch (e) { KEY = k; DEPLOY = a; }
+})();
+const api_url = () => 'https://script.google.com/macros/s/' + encodeURIComponent(DEPLOY) + '/exec';
+
+/* ---------- helpers ---------- */
+const $ = s => document.querySelector(s);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const nowMin = () => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); };
+const todayStr = () => OL.ymd(new Date());
+/** "Sat 3/1/25" when the date is not this year */
+const dateLbl = s => OL.dayShort(s) + (String(s).slice(0, 4) !== String(new Date().getFullYear()) ? '/' + String(s).slice(2, 4) : '');
+const shift = (s, n) => { const d = OL.toDate(s); d.setDate(d.getDate() + n); return OL.ymd(d); };
+const S = { tab: 'lookup', user: '', role: '', day: todayStr(), dayData: null, crew: null, lastOk: 0, failing: false, results: [], sel: -1, job: null };
+
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => { t.hidden = true; }, 2200);
+}
+
+/* ---------- talking to Google: the crew app's call method (plain POST, no headers, no preflight) ---------- */
+async function api(action, body, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms || 30000);
+  try {
+    const r = await fetch(api_url(), { method: 'POST', body: JSON.stringify(Object.assign({}, body, { a: action, k: KEY })), redirect: 'follow', signal: ctl.signal });
+    let j;
+    try { j = await r.json(); } catch (e) { throw new Error('Google sent no answer'); }
+    if (j.error === 'not allowed') { showSignin('This link is not allowed (turned off or wrong). Ask Colby for a new link.'); throw new Error('not allowed'); }
+    if (!j.ok) throw new Error(j.error || 'Google said no');
+    if (j.user) { S.user = j.user; S.role = j.role; $('#who').textContent = 'Signed in as ' + j.user; }
+    return j;
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('Google took too long');
+    throw e;
+  } finally { clearTimeout(timer); }
+}
+
+/* ---------- sign in / switch ---------- */
+function showSignin(msg) {
+  $('#signin').hidden = false; $('#lookup').hidden = true; $('#today').hidden = true;
+  $('#signin-err').textContent = msg || '';
+}
+$('#signin-form').addEventListener('submit', e => {
+  e.preventDefault();
+  try {
+    const u = new URL($('#signin-link').value.trim());
+    const k = u.searchParams.get('k'), a = u.searchParams.get('a');
+    if (!k || !a) throw new Error();
+    localStorage.setItem(STORE, JSON.stringify({ k, a }));
+    KEY = k; DEPLOY = a;
+    $('#signin-link').value = '';
+    $('#signin').hidden = true;
+    start();
+  } catch (err) { $('#signin-err').textContent = 'That is not a private link.'; }
+});
+$('#switch').addEventListener('click', e => {
+  e.preventDefault();
+  try { localStorage.removeItem(STORE); } catch (err) { /* fine */ }
+  KEY = ''; DEPLOY = ''; S.user = ''; $('#who').textContent = '';
+  showSignin('Signed out on this computer. Open your own private link.');
+});
+
+/* ---------- tabs ---------- */
+function setTab(t) {
+  S.tab = t;
+  document.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  $('#lookup').hidden = t !== 'lookup';
+  $('#today').hidden = t !== 'today';
+  if (t === 'today') loadDay(S.day);
+  else $('#q').focus();
+}
+document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
+
+/* =================== Look up =================== */
+$('#search-form').addEventListener('submit', e => { e.preventDefault(); search(false); });
+$('#older').addEventListener('click', () => search(true));
+
+async function search(older) {
+  const q = $('#q').value.trim();
+  if (!q) return;
+  $('#results').innerHTML = '<p class="hint">' + (older ? 'Reading the calendars (slower)...' : 'Searching...') + '</p>';
+  try {
+    const j = await api(older ? 'older' : 'search', { q }, older ? 60000 : 20000);
+    renderResults(j, older);
+  } catch (err) { $('#results').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; }
+}
+
+function renderResults(j, older) {
+  S.results = [];
+  let h = '';
+  (j.tickets || []).forEach(t => { h += '<div class="ticket">Ticket ' + esc(t.n) + ' - ' + esc(t.where) + ' (not booked yet) <button class="ghost" data-tmsg="' + esc(t.n) + '">Not set yet message</button></div>'; });
+  (j.groups || []).forEach(g => {
+    h += '<div class="group"><h3>' + esc(g.customer) + '</h3>';
+    g.jobs.forEach(job => {
+      const v0 = job.visits[0] || {};
+      const i = S.results.push({ cal: v0.cal, id: v0.id }) - 1;
+      const vis = job.visits.slice(0, 4).map(v => dateLbl(v.date) + ' ' + OL.range12(v.start, v.end) + ' ' + v.cal + (v.ended ? ' - ' + v.ended : v.told ? ' - ' + v.told : '')).join('<br>');
+      h += '<div class="jobline" data-i="' + i + '"><span class="num">' + esc(job.label) + '</span> ' + esc(job.title) +
+        (job.open ? ' <span class="pill open">open</span>' : '') + (job.origInv ? ' <span class="pill">call-back on ' + esc(job.origInv) + '</span>' : '') +
+        '<div class="sub">' + esc(job.address) + '</div><div class="visits">' + vis + (job.visits.length > 4 ? '<br>+ ' + (job.visits.length - 4) + ' more' : '') + '</div></div>';
+    });
+    h += '</div>';
+  });
+  if (!h) h = '<p class="hint">Nothing found' + (older ? ' in older events' : ' in the last 12 months and ahead - try Search older') + '.</p>';
+  else if (older) h = '<p class="hint">Older than 12 months (read from the calendars):</p>' + h;
+  $('#results').innerHTML = h;
+  S.sel = -1;
+  if (S.results.length === 1) openJob(S.results[0].cal, S.results[0].id, 0);
+}
+
+$('#results').addEventListener('click', e => {
+  const t = e.target.closest('[data-tmsg]');
+  if (t) { showTicketMsg(t.dataset.tmsg); return; }
+  const el = e.target.closest('.jobline');
+  if (!el) return;
+  const r = S.results[Number(el.dataset.i)];
+  if (r) openJob(r.cal, r.id, Number(el.dataset.i));
+});
+
+// keyboard: Up / Down through the results, Enter opens (search box keeps Enter = search)
+document.addEventListener('keydown', e => {
+  if (S.tab !== 'lookup' || !S.results.length) return;
+  if (document.activeElement === $('#q') && e.key === 'Enter') return;
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault();
+    S.sel = Math.max(0, Math.min(S.results.length - 1, S.sel + (e.key === 'ArrowDown' ? 1 : -1)));
+    markSel();
+  } else if (e.key === 'Enter' && S.sel >= 0) { const r = S.results[S.sel]; openJob(r.cal, r.id, S.sel); }
+  else if (e.key === '/' && document.activeElement !== $('#q')) { e.preventDefault(); $('#q').focus(); }
+});
+function markSel() {
+  document.querySelectorAll('.jobline').forEach(el => el.classList.toggle('sel', Number(el.dataset.i) === S.sel));
+  const el = document.querySelector('.jobline.sel'); if (el) el.scrollIntoView({ block: 'nearest' });
+}
+
+async function openJob(cal, id, i) {
+  if (i != null) { S.sel = i; markSel(); }
+  $('#job').innerHTML = '<p class="hint">Opening the job (read live from the calendar)...</p>';
+  try {
+    const j = await api('job', { cal, id });
+    S.job = j;
+    renderJob(j);
+  } catch (err) { $('#job').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; }
+}
+
+function renderJob(j) {
+  const ev = j.event, job = j.job || { visits: [] };
+  const st = ev.status || {};
+  let h = '<h2>' + esc(job.label || ev.title) + ' - ' + esc(j.msg.customer) + '</h2>';
+  h += '<div class="sub">' + esc(ev.address) + '</div>';
+  h += '<div class="state"><b>' + esc(st.word || 'No STATUS line') + '</b> ' + esc(st.text ? st.text.replace(/^\w+(\s+WEEK OF)?\s*-?\s*/i, '') : '') +
+    (ev.callOnly ? ' <span class="pill red">CALL ONLY</span>' : '') + (st.readyWhen ? ' <span class="pill amber">READY WHEN</span>' : '') +
+    (ev.origInv ? ' <a href="#" data-search="' + esc(ev.origInv) + '">Call-back on original invoice ' + esc(ev.origInv) + '</a>' : '') + '</div>';
+  h += '<div class="actions">' + (ev.link ? '<a class="btn" href="' + esc(ev.link) + '" target="_blank" rel="noopener noreferrer">Open event</a>' : '') +
+    (j.photos.folder ? '<a class="btn" href="' + esc(j.photos.folder) + '" target="_blank" rel="noopener noreferrer">Photo folder' + (j.photos.count != null ? ' (' + j.photos.count + ')' : '') + '</a>' +
+      (j.photos.count ? ' <button class="ghost" id="view-photos">View photos and scans</button>' : '') : '<span class="hint">No JOB PHOTOS folder attached</span>') + '</div>';
+  if (ev.flags && ev.flags.length) h += '<div class="note">' + ev.flags.map(esc).join('<br>') + '</div>';
+
+  h += '<div class="panels">';
+  // visits
+  h += '<div class="panel wide"><h4>Visits</h4><table class="visits"><tr><th>Date</th><th>Window</th><th>Crew</th><th>Told</th><th>How it ended</th></tr>' +
+    job.visits.map(v => '<tr><td>' + esc(dateLbl(v.date)) + '</td><td>' + esc(OL.range12(v.start, v.end)) + '</td><td>' + esc(v.cal) + '</td><td>' + esc(v.told) + '</td><td>' + esc(v.ended) + '</td></tr>').join('') +
+    '</table>' + (ev.sent && ev.sent.length ? '<div class="sub">Emails logged: ' + ev.sent.map(s => esc(s.on + ' ' + ({ rr: 'request received', pw: 'planned week', conf: 'confirmation', rem: 'reminder', tfc: 'time frame change', ack: 'acknowledgement' }[s.kind] || s.kind) + (s.what ? ' (' + s.what + ')' : ''))).join(' · ') + '</div>' : '') + '</div>';
+  // Office panel
+  h += '<div class="panel"><h4>Office</h4>' + (ev.office.length ? '<div class="lines">' + ev.office.map(esc).join('\n') + '</div>' : '<span class="hint">No OFFICE: lines</span>') + '</div>';
+  // material
+  h += '<div class="panel"><h4>Material</h4>' + (j.material.lines.length ? '<b>' + esc(j.material.state) + '</b><div class="lines">' + j.material.lines.map(l => esc(dateLbl(l.date) + ': ' + l.line)).join('\n') + '</div>' : '<span class="hint">No Shipping notes line for this WO</span>') + '</div>';
+  // crew app
+  h += '<div class="panel wide"><h4>Crew app</h4>' + crewPanel(j.crew) + '</div>';
+  // Block 1, Block 2
+  h += '<div class="panel"><h4>Job details (Block 1)</h4><div class="lines">' + ev.b1.map(esc).join('\n') + '</div></div>';
+  h += '<div class="panel"><h4>Communication (Block 2)</h4><div class="lines">' + (ev.b2.length ? ev.b2.map(esc).join('\n') : '<span class="hint">None logged yet.</span>') + '</div></div>';
+  // same customer / same address, feedback
+  if (j.related.length) h += '<div class="panel"><h4>Same customer / same address</h4>' + j.related.map(r => '<div><a href="#" data-open="' + esc(r.cal) + '|' + esc(r.id) + '">' + esc(dateLbl(r.date) + ' ' + r.label) + '</a> ' + esc(r.title) + ' <span class="pill">' + esc(r.why) + '</span>' + (r.access ? '<div class="sub">ACCESS: ' + esc(r.access) + '</div>' : '') + '</div>').join('') + '</div>';
+  if (j.feedback.length) h += '<div class="panel"><h4>Customer feedback</h4>' + j.feedback.map(f => '<div><b>' + esc(dateLbl(f.date)) + '</b> ' + esc(f.title) + '<div class="sub">' + esc(f.text) + '</div></div>').join('') + '</div>';
+  // messages
+  h += '<div class="panel wide"><h4>Ready-to-use messages (Copy only - paste into a new info@ email)</h4>' + messagesHtml(j) + '</div>';
+  h += '</div>';
+  $('#job').innerHTML = h;
+  const vp = $('#view-photos'); if (vp) vp.addEventListener('click', () => viewPhotos(ev.cal, ev.id));
+}
+
+function crewPanel(list) {
+  if (!list || !list.length) return '<span class="hint">Nothing from the crew app for this job.</span>';
+  return list.map(c => {
+    let h = '<div><b>' + esc(dateLbl(c.date)) + '</b> ';
+    h += c.tin ? 'Time in ' + esc(OL.t12(c.tin)) + (c.tinE ? '<span class="mark" title="typed in by the man">changed</span>' : '') : 'no Time in';
+    if (c.tout) h += ' · Time out ' + esc(OL.t12(c.tout)) + (c.toutE ? '<span class="mark" title="typed in by the man">changed</span>' : '');
+    if (c.took) h += ' · <b>took ' + esc(OL.dur(c.took.mins)) + (c.took.est != null ? ' (estimated ' + esc(OL.dur(c.took.est)) + ')' : '') + '</b>';
+    if (c.close) {
+      const x = c.close;
+      h += '<div class="' + (x.sev === 'red' ? 'err' : x.sev === 'amber' ? 'note' : '') + '">' + esc(x.door || x.text) + (x.next ? ' - ' + esc(x.next) : '') +
+        (x.reason ? '<br>Reason: ' + esc(x.reason) : '') + (x.asked ? '<br>Customer asked for: ' + esc(x.asked) : '') + (x.nextStep ? '<br>Next: ' + esc(x.nextStep) : '') +
+        (x.note ? '<br>Close-out note: ' + esc(x.note) : '') + '</div>';
+    }
+    if (c.photos) h += '<div class="sub">' + c.photos + ' photo' + (c.photos > 1 ? 's' : '') + ' / scans sent that day</div>';
+    c.notes.forEach(n => { h += '<div class="sub">' + esc((n.t ? OL.t12(n.t) + ' ' : '') + n.type + (n.by ? ' (' + n.by + ')' : '') + ': ') + esc(n.text) + '</div>'; });
+    return h + '</div>';
+  }).join('<hr>');
+}
+
+/* ---------- messages (Copy only) ---------- */
+function messagesHtml(j) {
+  const M = OL.messages(j, j.today || todayStr());
+  S.msgs = M.offered;
+  let h = M.notes.map(n => '<div class="note">' + esc(n) + '</div>').join('');
+  if (M.to) h += '<div class="sub">To: ' + esc(M.to) + (j.msg.contact && j.msg.contact.phone ? ' · ' + esc(OL.phoneFmt(j.msg.contact.phone)) : '') + '</div>';
+  M.offered.forEach((o, i) => {
+    h += '<div class="msg"><div class="subj">' + esc(o.name) + '</div>' + (o.note ? '<div class="note">' + esc(o.note) + '</div>' : '') +
+      '<div class="sub">Subject: ' + esc(o.subject) + '</div><pre>' + esc(o.body) + '</pre>' +
+      '<div class="actions"><button data-copy="' + i + ':subject">Copy subject</button><button data-copy="' + i + ':body">Copy email</button><button class="ghost" data-copy="' + i + ':text">Copy text</button></div>' +
+      '<div class="sub">Text: ' + esc(o.text) + '</div></div>';
+  });
+  if (!M.offered.length && !M.notes.length) h += '<span class="hint">No message fits this job right now.</span>';
+  return h;
+}
+function showTicketMsg(n) {
+  const o = OL.ticketNotSet(n);
+  S.msgs = [o];
+  $('#job').innerHTML = '<h2>Ticket ' + esc(n) + ' (not booked yet)</h2><p class="hint">Only the number is known - add the recipient from the ticket.</p>' +
+    '<div class="msg"><div class="subj">' + esc(o.name) + '</div><div class="sub">Subject: ' + esc(o.subject) + '</div><pre>' + esc(o.body) + '</pre>' +
+    '<div class="actions"><button data-copy="0:subject">Copy subject</button><button data-copy="0:body">Copy email</button><button class="ghost" data-copy="0:text">Copy text</button></div></div>';
+}
+$('#job').addEventListener('click', async e => {
+  const c = e.target.closest('[data-copy]');
+  if (c) {
+    const [i, part] = c.dataset.copy.split(':');
+    const o = (S.msgs || [])[Number(i)];
+    if (!o) return;
+    try { await navigator.clipboard.writeText(o[part]); toast('Copied - paste into a new info@ email'); }
+    catch (err) { toast('Copy failed - select the text and copy it'); }
+    return;
+  }
+  const s = e.target.closest('[data-search]');
+  if (s) { e.preventDefault(); $('#q').value = s.dataset.search; search(false); return; }
+  const op = e.target.closest('[data-open]');
+  if (op) { e.preventDefault(); const [cal, id] = op.dataset.open.split('|'); openJob(cal, id); }
+});
+
+/* ---------- photos and scans (office only - never a link sent to a customer) ---------- */
+async function viewPhotos(cal, id) {
+  $('#viewer').hidden = false;
+  $('#viewer-title').textContent = 'Photos and scans';
+  const body = $('#viewer-body');
+  body.innerHTML = '<p style="color:#fff">Loading...</p>';
+  try {
+    const j = await api('photos', { cal, id });
+    const files = j.files || [];
+    body.innerHTML = files.map(f => '<figure data-id="' + esc(f.id) + '" style="margin:0;color:#ddd;font-size:12px"><div class="ph" style="width:220px;height:160px;background:#333;border-radius:6px"></div>' + esc((f.where ? f.where + ' / ' : '') + f.name) + '</figure>').join('') || '<p style="color:#fff">No photos.</p>';
+    for (let i = 0; i < files.length; i += 12) {
+      const ids = files.slice(i, i + 12).map(f => f.id);
+      const t = await api('thumbs', { cal, id, ids, size: 400 }, 60000);
+      (t.thumbs || []).forEach(x => {
+        const fig = body.querySelector('figure[data-id="' + CSS.escape(x.id) + '"] .ph');
+        if (fig && x.data) fig.outerHTML = '<img src="' + x.data + '" alt="" style="width:220px">';
+      });
+      if ($('#viewer').hidden) break;
+    }
+  } catch (err) { body.innerHTML = '<p class="err">' + esc(err.message) + '</p>'; }
+}
+$('#viewer-close').addEventListener('click', () => { $('#viewer').hidden = true; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('#viewer').hidden = true; });
+
+/* =================== Today =================== */
+$('#prev').addEventListener('click', () => loadDay(shift(S.day, -1)));
+$('#next').addEventListener('click', () => loadDay(shift(S.day, 1)));
+$('#go-today').addEventListener('click', () => loadDay(todayStr()));
+$('#go-tomorrow').addEventListener('click', () => { let d = shift(todayStr(), 1); while ([0, 6].includes(OL.toDate(d).getDay())) d = shift(d, 1); loadDay(d); });
+$('#refresh').addEventListener('click', () => loadDay(S.day, true));
+$('#print').addEventListener('click', () => window.print());
+
+let daySeq = 0;
+async function loadDay(day) {
+  S.day = day;
+  const seq = ++daySeq;
+  $('#dayname').textContent = OL.dayLong(day) + (day === todayStr() ? ' (today)' : '');
+  if (!S.dayData || S.dayData.date !== day) $('#columns').innerHTML = '<p class="hint">Loading...</p>';
+  try {
+    const j = await api('day', { date: day }, 45000);
+    if (seq !== daySeq) return;
+    S.dayData = j; S.crew = j.crew; S.dayAt = Date.now();
+    ok();
+    renderDay();
+  } catch (err) { if (seq === daySeq) { fail(); if (!S.dayData) $('#columns').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; } }
+}
+
+function ok() { S.lastOk = Date.now(); S.failing = false; stamp(); }
+function fail() { S.failing = true; stamp(); }
+function stamp() {
+  const el = $('#stamp');
+  const d = new Date(S.lastOk || Date.now());
+  el.textContent = S.failing ? 'not updating - refresh' : 'Updated ' + OL.t12(OL.hhmm(d.getHours() * 60 + d.getMinutes())).replace(/ (AM|PM)$/, '');
+  el.classList.toggle('bad', S.failing);
+}
+
+function renderDay() {
+  const D = S.dayData, C = S.crew || { rows: {}, activity: [] };
+  if (!D) return;
+  const now = nowMin(), isToday = D.date === todayStr();
+  // activity strip, newest first; issues in red / amber
+  const acts = (C.activity || []).slice();
+  $('#activity').innerHTML = isToday ? acts.map(a => '<span class="act ' + esc(a.sev) + '">' + esc(OL.t12(a.t).replace(/ (AM|PM)$/, '') + ' ' + a.who + ' - ' + a.text + (a.job ? ' - ' + a.job : '')) + '</span>').join('') : '';
+  $('#shipping').innerHTML = D.shipping.length ? '<b>Pickups and deliveries:</b> ' + D.shipping.map(s => esc((s.start ? OL.t12(s.start) + ' ' : '') + s.title)).join(' · ') : '';
+  let h = '';
+  D.columns.forEach(col => {
+    h += '<div class="col"><h3><span>' + esc(col.label) + '</span>' + (col.colby ? '' : col.live ? '' : '<span class="pill">no live status</span>') + '</h3>';
+    col.out.forEach(o => { h += '<div class="out">' + esc(o.who) + ' out ' + (o.allDay ? 'all day' : esc(OL.range12(o.start, o.end))) + '</div>'; });
+    const est = isToday && col.live ? OL.estimate(col.stops, C.rows || {}, D.drive || {}, now) : {};
+    const items = col.stops.map(s => ({ t: s.start, html: stopHtml(s, col, est[s.id], now, isToday) }))
+      .concat((col.busy || []).map(b => ({ t: b.start, html: '<div class="busy">' + esc(OL.range12(b.start, b.end)) + ' ' + esc(b.title) + '</div>' })));
+    items.sort((a, b) => a.t < b.t ? -1 : a.t > b.t ? 1 : 0);
+    h += items.map(x => x.html).join('') || '<p class="hint">No stops.</p>';
+    h += '</div>';
+  });
+  $('#columns').innerHTML = h;
+}
+
+function stopHtml(s, col, e, now, isToday) {
+  const row = (S.crew && S.crew.rows || {})[s.id];
+  let sev = '', live = '', flags = [];
+  if (isToday && !col.colby) {
+    const st = OL.stopStatus(s, row, now, col.live);
+    live = esc(st.text) + (st.changed ? '<span class="mark" title="a time typed in by the man">changed</span>' : '');
+    sev = st.sev;
+    if (st.needsClose) { flags.push(['amber', 'Needs a close-out']); sev = sev || 'amber'; }
+    if (row && row.took) live += ' · took ' + esc(OL.dur(row.took.mins)) + (row.took.est != null ? ' (estimated ' + esc(OL.dur(row.took.est)) + ')' : '');
+    if (row && row.close && row.close.door) flags.push(['red', [row.close.reason, row.close.asked ? 'asked for ' + row.close.asked : ''].filter(Boolean).join(' - ')]);
+    if (row && row.close && row.close.next) flags.push([row.close.sev || 'amber', row.close.next]);
+    if (row && row.photos) flags.push(['', row.photos + ' photo' + (row.photos > 1 ? 's' : '') + ' / scans today']);
+    if (row && row.notes && row.notes.length) flags.push(['', row.notes.length + ' note' + (row.notes.length > 1 ? 's' : '') + ' today']);
+  }
+  let estLine = '';
+  if (e && e.over) { estLine = '<div class="est amber">running over the estimate</div>'; sev = sev || 'amber'; }
+  if (e && e.lo != null) { estLine += '<div class="est' + (e.late ? ' amber' : '') + '">' + esc(OL.estimateText(e)) + '</div>'; if (e.late) sev = sev || 'amber'; }
+  const win = s.ws ? OL.range12(s.ws, s.we) : OL.range12(s.start, s.end);
+  return '<div class="stop ' + esc(sev) + '" data-cal="' + esc(s.cal) + '" data-id="' + esc(s.id) + '">' +
+    '<div class="h"><span>' + s.n + '. ' + esc(win) + '</span><span>' + esc(s.label) + '</span></div>' +
+    '<div>' + esc(s.customer) + (s.days ? ' <span class="pill">DAY ' + s.day + ' of ' + s.days + '</span>' : '') + (s.callOnly ? ' <span class="pill red">CALL ONLY</span>' : '') + '</div>' +
+    '<div class="sub">' + esc(s.line) + (s.town ? ' - ' + esc(s.town) : '') + '</div>' +
+    '<div class="sub">' + esc(s.status ? s.status + (s.status === 'TOLD' ? ' week of ' + s.tw : '') : '') + (s.material ? ' · material: ' + esc(s.material) : '') + (s.ws && (s.ws !== s.start || s.we !== s.end) ? ' · block ' + esc(OL.range12(s.start, s.end)) : '') + '</div>' +
+    (s.reminder ? '<div class="flag' + (/^No/.test(s.reminder) ? ' amber' : '') + '">' + esc(s.reminder) + '</div>' : '') +
+    (live ? '<div class="live">' + live + '</div>' : '') + estLine +
+    flags.map(f => '<div class="flag ' + f[0] + '">' + esc(f[1]) + '</div>').join('') + '</div>';
+}
+
+$('#columns').addEventListener('click', e => {
+  const el = e.target.closest('.stop');
+  if (!el) return;
+  setTab('lookup');
+  openJob(el.dataset.cal, el.dataset.id);
+});
+
+/* ---------- real time: only while someone is looking (Final review 8) ---------- */
+function inHours() { const m = nowMin(); return m >= HOURS[0] && m < HOURS[1]; }
+function watching() { return S.tab === 'today' && document.visibilityState === 'visible' && S.day === todayStr() && inHours() && KEY; }
+setInterval(async () => {
+  if (!watching()) return;
+  try {
+    if (Date.now() - (S.dayAt || 0) > DAY_RELOAD_MS) { await loadDay(S.day); return; }
+    const j = await api('crew', { date: S.day }, 30000);
+    S.crew = j; ok(); renderDay();
+  } catch (err) { fail(); }
+}, POLL_MS);
+// re-draw every minute for Late / estimates even without new rows
+setInterval(() => { if (S.tab === 'today' && document.visibilityState === 'visible') { renderDay(); if (Date.now() - S.lastOk > 3 * POLL_MS && watching()) fail(); } }, 60000);
+document.addEventListener('visibilitychange', () => { if (watching() && Date.now() - S.lastOk > POLL_MS) loadDay(S.day); });
+
+/* ---------- start ---------- */
+async function start() {
+  if (!KEY || !DEPLOY) { showSignin(); return; }
+  $('#lookup').hidden = S.tab !== 'lookup';
+  $('#today').hidden = S.tab !== 'today';
+  try { await api('me', {}); } catch (err) { if (err.message !== 'not allowed') toast(err.message); }
+  if (S.tab === 'lookup') $('#q').focus();
+}
+start();

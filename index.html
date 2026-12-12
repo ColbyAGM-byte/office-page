@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The key never travels to Google Calendar, Drive or a photo link when one is clicked (brief: Keys) -->
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>AGM Office</title>
+<link rel="stylesheet" href="style.css?v=1.0">
+</head>
+<body>
+<header class="top">
+  <div class="brand">AGM Office</div>
+  <nav class="tabs" role="tablist">
+    <button id="tab-lookup" class="tab on" role="tab" aria-selected="true" data-tab="lookup">Look up</button>
+    <button id="tab-today" class="tab" role="tab" aria-selected="false" data-tab="today">Today</button>
+  </nav>
+  <div class="who"><span id="who"></span> <a href="#" id="switch">Switch</a></div>
+</header>
+
+<main>
+  <section id="signin" class="signin" hidden>
+    <h2>Open your private link</h2>
+    <p>This page opens from the private link Colby sends you. Paste it here if you have it:</p>
+    <form id="signin-form"><input id="signin-link" type="url" placeholder="https://..." autocomplete="off" spellcheck="false"><button>Open</button></form>
+    <p class="err" id="signin-err"></p>
+  </section>
+
+  <section id="lookup" class="pane">
+    <form id="search-form" class="searchbar" autocomplete="off">
+      <input id="q" type="search" placeholder="Name, WO, quote #, address, phone, email, company / development / unit, supplier PO" aria-label="Search">
+      <button>Search</button>
+      <button type="button" id="older" class="ghost" title="Reads the calendars directly for jobs older than 12 months (slower)">Search older</button>
+    </form>
+    <div class="split">
+      <div id="results" class="results" aria-live="polite"><p class="hint">Search on Enter. Up / Down to move, Enter to open.</p></div>
+      <div id="job" class="job"><p class="hint">Pick a job on the left.</p></div>
+    </div>
+  </section>
+
+  <section id="today" class="pane" hidden>
+    <div class="daybar">
+      <button id="prev" title="Previous day">&#8592; Prev</button>
+      <button id="go-today">Today</button>
+      <button id="next" title="Next day">Next &#8594;</button>
+      <button id="go-tomorrow">Tomorrow</button>
+      <h2 id="dayname"></h2>
+      <span id="stamp" class="stamp"></span>
+      <button id="refresh" class="ghost">Refresh now</button>
+      <button id="print" class="ghost">Print day sheet</button>
+    </div>
+    <div id="activity" class="activity"></div>
+    <div id="shipping" class="shipping"></div>
+    <div id="columns" class="columns"></div>
+  </section>
+</main>
+
+<div id="viewer" class="viewer" hidden>
+  <div class="viewer-bar"><span id="viewer-title"></span><button id="viewer-close">Close</button></div>
+  <div id="viewer-body" class="viewer-body"></div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="logic.js?v=1.0"></script>
+<script src="app.js?v=1.0"></script>
+</body>
+</html>

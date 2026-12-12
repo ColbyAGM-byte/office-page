@@ -1,0 +1,296 @@
+// AGM Office Page - page logic with no screen work: times, live status, the arrival estimate and the
+// ready-to-use messages (MESSAGES.md). Loaded by index.html and by the Node tests.
+'use strict';
+
+const OL = (function () {
+  const pad = n => String(n).padStart(2, '0');
+  const mins = hhmm => { const m = /^(\d{1,2}):(\d{2})/.exec(String(hhmm || '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+  const hhmm = m => pad(Math.floor(((m % 1440) + 1440) % 1440 / 60)) + ':' + pad(((m % 60) + 60) % 60);
+  /** "13:05" -> "1:05 PM" */
+  const t12 = s => { const m = mins(s); if (m == null) return ''; const h = Math.floor(m / 60), mi = m % 60; return ((h + 11) % 12 + 1) + ':' + pad(mi) + ' ' + (h < 12 ? 'AM' : 'PM'); };
+  /** "08:00","09:30" -> "8:00-9:30 AM"; "08:00","12:00" -> "8:00 AM-12:00 PM" */
+  const range12 = (a, b) => {
+    const A = t12(a), B = t12(b);
+    if (!A || !B) return A || B;
+    return A.slice(-2) === B.slice(-2) ? A.slice(0, -3) + '-' + B : A + '-' + B;
+  };
+  const toDate = s => { const p = String(s).split('-').map(Number); return new Date(p[0], p[1] - 1, p[2], 12); };
+  const ymd = d => d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  /** "2026-12-15" -> "Tuesday, December 15" */
+  const dayLong = s => { const d = toDate(s); return DAYS[d.getDay()] + ', ' + MONTHS[d.getMonth()] + ' ' + d.getDate(); };
+  /** "2026-12-15" -> "Tue 12/15" */
+  const dayShort = s => { const d = toDate(s); return DAYS[d.getDay()].slice(0, 3) + ' ' + (d.getMonth() + 1) + '/' + d.getDate(); };
+  /** "12/14" (no year) -> the nearest such date to today, as yyyy-MM-dd */
+  const fromMD = (md, today) => {
+    const m = /^(\d{1,2})\/(\d{1,2})/.exec(String(md || ''));
+    if (!m) return '';
+    const t = toDate(today);
+    let best = '', diff = Infinity;
+    [-1, 0, 1].forEach(dy => {
+      const d = new Date(t.getFullYear() + dy, Number(m[1]) - 1, Number(m[2]), 12);
+      const x = Math.abs(d - t);
+      if (x < diff) { diff = x; best = ymd(d); }
+    });
+    return best;
+  };
+  /** Working days (Mon-Fri) from today to a day: 0 = today, 1 = next working day ... */
+  const workdaysUntil = (today, day) => {
+    let n = 0, d = toDate(today);
+    const end = toDate(day);
+    if (end <= d) return 0;
+    while (d < end) { d.setDate(d.getDate() + 1); if (d.getDay() !== 0 && d.getDay() !== 6) n++; }
+    return n;
+  };
+  const dur = m => m == null ? '' : (m >= 60 ? Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + (m % 60) + ' m' : '') : m + ' m');
+
+  /* ---------- live status on a stop card (brief: Live crew status 1; From the crew app 4) ---------- */
+
+  /**
+   * stop: {start, end, ws, we}, row: crew app row or undefined, now: minutes, live: crew on the app.
+   * -> {text, sev: ''|'amber'|'red', changed, needsClose, late}
+   */
+  function stopStatus(stop, row, now, live) {
+    if (!live) return { text: 'no live status', sev: '' };
+    const winEnd = mins(stop.we || stop.end);
+    if (row && row.close) {
+      const c = row.close;
+      return { text: (c.door || c.text) + (c.t ? ' ' + t12(c.t) : ''), sev: c.sev || '', changed: !!(row.tinE || row.toutE), close: c };
+    }
+    if (row && row.tout) return { text: 'Done ' + t12(row.tout), sev: '', changed: !!row.toutE, needsClose: now >= 17 * 60 };
+    if (row && row.tin) return { text: 'On site since ' + t12(row.tin), sev: '', changed: !!row.tinE, needsClose: now >= 17 * 60 };
+    if (winEnd != null && now > winEnd) return { text: 'Late - window ended, no Time in', sev: 'red', late: true };
+    return { text: 'Not started', sev: '' };
+  }
+
+  /* ---------- arrival estimate (brief: Live crew status 2; Final review 10) ---------- */
+
+  const jobLen = s => {
+    if (s.est != null && !(s.estDays)) return s.est;
+    const a = mins(s.start), b = mins(s.end);
+    return a != null && b != null && b > a ? b - a : 60;
+  };
+
+  /**
+   * stops: one column's job stops in order [{id, start, end, ws, we, est, estDays, day, address, customer}]
+   * rows: {eventId: crew app row}, drive: {'addrA→addrB': {min, guessed}}, now: minutes since midnight.
+   * -> {eventId: {lo, hi, after, drive, guessed, early, late, notStarted, over}}  (over is on the current stop)
+   */
+  function estimate(stops, rows, drive, now) {
+    const out = {};
+    let cur = -1;
+    stops.forEach((s, i) => { const r = rows[s.id]; if (r && (r.tin || r.tout || r.close)) cur = i; });
+    let finish = null, prev = null;
+    if (cur >= 0) {
+      const s = stops[cur], r = rows[s.id] || {};
+      prev = s;
+      if (r.tout) finish = mins(r.tout);
+      else if (r.close && r.close.t && !r.tin) finish = mins(r.close.t);
+      else if (r.tin) {
+        finish = mins(r.tin) + jobLen(s);
+        if (now > finish) { finish = now + 15; out[s.id] = { over: true }; }   // "running over the estimate"
+      } else finish = now;
+    }
+    let k = 0;
+    for (let i = cur + 1; i < stops.length; i++) {
+      const s = stops[i];
+      const r = rows[s.id];
+      if (r && (r.tin || r.tout || r.close)) continue;
+      const wS = mins(s.ws || s.start), wE = mins(s.we || s.end);
+      const e = { after: '', drive: null, guessed: false };
+      let arr;
+      if (prev === null) { arr = wS; e.notStarted = true; }                 // no Time in yet today: the window start
+      else if (s.day && s.day > 1 && cur < 0) { arr = wS; }                   // a multi-day job's later day starts at the window
+      else {
+        const d = drive[(prev.address || '') + '→' + (s.address || '')];
+        e.drive = d ? d.min : 20;
+        e.guessed = !d || !!d.guessed;
+        e.after = prev.customer || '';
+        arr = finish + e.drive + 5;                                           // + 5 minutes to load up
+      }
+      k++;
+      const spread = k === 1 ? 15 : 30;
+      e.lo = arr - spread; e.hi = arr + spread; e.at = arr;
+      if (wS != null && arr < wS) e.early = true;
+      else if (wE != null && arr > wE) e.late = true;
+      e.win = [s.ws || s.start, s.we || s.end];
+      out[s.id] = Object.assign(out[s.id] || {}, e);
+      finish = arr + jobLen(s);   // later stops chain the same way (lunch is not modelled - the range covers it)
+      prev = s;
+    }
+    return out;
+  }
+
+  /** The card's estimate line. */
+  function estimateText(e) {
+    if (!e || e.lo == null) return '';
+    let t = 'Likely there ' + range12(hhmm(e.lo), hhmm(e.hi));
+    if (e.notStarted) t += ' (not started yet)';
+    else if (e.after) t += ' (after ' + e.after + ', ' + e.drive + ' min drive' + (e.guessed ? ' - drive time guessed' : '') + ')';
+    if (e.early) t += ' - within window - crew may be early (window ' + range12(e.win[0], e.win[1]) + ')';
+    if (e.late) t += ' - likely late - call the customer';
+    return t;
+  }
+
+  /* ---------- ready-to-use messages (MESSAGES.md - Copy only in Phase 1) ---------- */
+
+  const CONTACT = 'Reply to this email or call us at 843-650-2468.';
+  const ASK = 'Need to reschedule, or have a question? Reply to this email or call us at 843-650-2468.';
+  const DIV = '----------';
+  const subj = (phrase, wo) => phrase + ', AGM-GLASS (WO ' + wo + ')';
+  const noPrice = s => String(s || '').replace(/\$\s?[\d,]+(\.\d{1,2})?/g, '').replace(/\s{2,}/g, ' ').trim();
+  const join = parts => parts.filter(p => p != null).join('\n');
+
+  function where(m) {
+    const out = [];
+    if (m.site) out.push(m.site);
+    if (m.address) out.push(m.address);
+    return out;
+  }
+  function siteAccess(m) {
+    if (!m.siteContact || !(m.siteContact.name || m.siteContact.phone)) return null;
+    const sc = m.siteContact;
+    return ['', 'SITE ACCESS', [sc.name, phoneFmt(sc.phone)].filter(Boolean).join(', ')];
+  }
+  const phoneFmt = d => /^\d{10}$/.test(String(d || '')) ? d.slice(0, 3) + '-' + d.slice(3, 6) + '-' + d.slice(6) : (d || '');
+  function windowsBlock(days) {
+    const out = [];
+    days.forEach((v, i) => { if (i) out.push(''); out.push(dayLong(v.date)); out.push(range12(v.ws || v.start, v.we || v.end).replace('-', ' - ')); });
+    return out;
+  }
+  const place = m => m.site || String(m.address || '').split(',')[0];
+
+  function bodyConfirmation(m, days, firstLine) {
+    return join([
+      firstLine || null, firstLine ? '' : null,
+      'Your appointment is confirmed.', '',
+      'ARRIVAL WINDOW'].concat(windowsBlock(days)).concat([
+      '', 'Your technician will call when they are on the way, usually about 30 minutes out.', '', DIV, '',
+      'WHERE'].concat(where(m)).concat(siteAccess(m) || []).concat([
+      '', 'WHAT WE ARE DOING', noPrice(m.description), '',
+      'BEFORE WE ARRIVE', 'Please clear a path to the work area.', '', DIV, '', ASK, '', 'AGM-Glass'])));
+  }
+
+  /**
+   * Which messages to offer for a job, with subject, body and text version.
+   * job: the script's job_ answer (msg, event.status, event.sent). today: 'yyyy-MM-dd'.
+   * -> {to, offered: [{id, name, subject, body, text, note}], notes: [..]}
+   */
+  function messages(job, today) {
+    const m = job.msg || {};
+    const st = (job.event && job.event.status) || {};
+    const sent = (job.event && job.event.sent) || [];
+    const notes = [];
+    if (m.seawatch) notes.push('Seawatch - no customer emails (Colby deals with Eileen and John directly).');
+    if (m.pickup) notes.push('Pickup - no customer emails.');
+    if (m.callOnly) notes.push('Call only (NO EMAIL - CALL ONLY).');
+    if (!m.callOnly && m.noEmail) notes.push('No email on the ticket - call instead.');
+    if (notes.length) return { to: '', offered: [], notes: notes };
+
+    const to = [m.contact.name, m.contact.email ? '<' + m.contact.email + '>' : ''].filter(Boolean).join(' ');
+    const wo = m.wo;
+    const offered = [];
+    const up = (m.upcoming || []).slice().sort((a, b) => a.date < b.date ? -1 : 1);
+    const word = (up[0] && up[0].status) || st.word || '';
+    const tail = ' Questions? Call 843-650-2468.';
+
+    // 1. Request received - re-send (only when one was sent)
+    if (sent.some(x => x.kind === 'rr')) {
+      offered.push({
+        id: 'rr', name: 'Request received (re-send)', subject: subj('REQUEST RECEIVED', wo),
+        body: join(['We have your request, and your job is in our system.', '', 'WHAT WE HAVE',
+          m.contact.name ? 'Customer: ' + m.contact.name : null, m.contact.phone ? 'Phone: ' + phoneFmt(m.contact.phone) : null,
+          m.contact.email ? 'Email: ' + m.contact.email : null,
+          where(m).length ? 'Location: ' + where(m).join(', ') : null, m.description ? 'Job: ' + noPrice(m.description) : null]
+          .concat(siteAccess(m) || []).concat(['', DIV, '', 'WHAT HAPPENS NEXT',
+            'We are working on your date. You will get a second email with your scheduled date and arrival window once it is set. If your job needs material ordered, your date is set once that material is on its way to us.',
+            '', DIV, '', 'Please review the details above. If anything is incorrect, ' + CONTACT.charAt(0).toLowerCase() + CONTACT.slice(1), '', 'AGM-Glass'])),
+        text: 'AGM-Glass: we have your request (WO ' + wo + ') and your job is in our system.' + tail
+      });
+    }
+
+    // 2. Not set yet: GREY with no date told (never a date, week or range)
+    if (word === 'GREY' || (!word && !up.length)) {
+      offered.push({
+        id: 'notset', name: 'Not set yet', subject: subj('JOB UPDATE', wo),
+        body: join(['Your job is in our system and we are working on your date.', '',
+          'You will get an email with your scheduled date and arrival window once it is set.', '', DIV, '', 'WHERE'].concat(where(m))
+          .concat(['', 'WHAT WE ARE DOING', noPrice(m.description), '', DIV, '', ASK, '', 'AGM-Glass'])),
+        text: 'AGM-Glass: your job (WO ' + wo + ') is in our system and we are working on your date. We will email your scheduled date and arrival window once it is set.' + tail
+      });
+      const next = up[0];
+      if (next) {
+        notes.push(workdaysUntil(today, next.date) <= 5
+          ? 'A confirmation draft is waiting in info@ - send that draft.'
+          : 'Not told yet - the confirmation goes from the system.');
+      }
+    }
+
+    // 3. Planned week - repeats what they were told (TOLD WEEK OF only)
+    if (word === 'TOLD') {
+      const wk = fromMD((up[0] && up[0].tw) || st.week, today);
+      if (wk) offered.push({
+        id: 'week', name: 'Planned week', subject: subj('PLANNED WEEK', wo),
+        body: join(['Your job is planned for the week of ' + dayLong(wk) + '.', '', 'We will email you the exact day and arrival window about a week ahead.',
+          '', DIV, '', 'WHERE'].concat(where(m)).concat(['', 'WHAT WE ARE DOING', noPrice(m.description), '', DIV, '',
+          'ANY DAYS THAT WON\'T WORK?', 'If there are days that week when we can\'t get in, reply to this email and let us know. We\'ll plan around them.', '',
+          ASK, '', 'AGM-Glass'])),
+        text: 'AGM-Glass: your job is planned for the week of ' + dayShort(wk) + '. We will email the exact day and arrival window about a week ahead.' + tail
+      });
+    }
+
+    // 4 / 5. LOCKED: Scheduled (re-send) when the logged confirmation matches; New time when it does not
+    if (word === 'LOCKED') {
+      const days = up.filter(v => v.status === 'LOCKED');
+      const conf = sent.filter(x => x.kind === 'conf' || x.kind === 'tfc').pop();
+      const cur = days[0];
+      const curText = cur ? dayShort(cur.date) + ', ' + range12(cur.ws || cur.start, cur.we || cur.end) : '';
+      const same = conf && cur && norm(conf.what) === norm(curText);
+      const where1 = place(m);
+      const winTxt = days.map(v => dayShort(v.date) + ', ' + range12(v.ws || v.start, v.we || v.end)).join(' and ');
+      if (!days.length) notes.push('No upcoming visit found for this job.');
+      else if (!conf) notes.push('LOCKED, but no confirmation email is logged (told by phone?) - no re-send offered.');
+      else if (same) offered.push({
+        id: 'conf', name: 'Scheduled (confirmation re-send)', subject: subj('APPOINTMENT CONFIRMATION', wo), body: bodyConfirmation(m, days),
+        text: 'AGM-Glass: your appointment is confirmed for ' + winTxt + (where1 ? ' at ' + where1 : '') + '.' + tail,
+        note: days.some(v => !v.ws) ? 'Window read from the event (no window on the STATUS line) - check it.' : ''
+      });
+      else offered.push({
+        id: 'tfc', name: 'New time', subject: subj('APPOINTMENT CONFIRMATION', wo) + ' - TIME FRAME CHANGE',
+        body: bodyConfirmation(m, days, 'PLEASE NOTE: YOUR APPOINTMENT TIME FRAME HAS CHANGED FROM WHAT WAS PREVIOUSLY COMMUNICATED.'),
+        text: 'AGM-Glass: your appointment time frame has changed - it is now ' + winTxt + (where1 ? ' at ' + where1 : '') + '.' + tail,
+        note: 'Call first (E3: CALL TODAY, then the email). The customer was told ' + conf.what + '.'
+      });
+    }
+
+    // 6. Waiting on material (never a ship date, supplier or order number)
+    if ((m.readyWhen || ['TBD', 'B/O', 'ORDERED'].indexOf(m.material) >= 0) && m.material !== 'ARRIVED' && word !== 'COMPLETED') {   // not shipped (Shipping notes)
+      offered.push({
+        id: 'material', name: 'Waiting on material', subject: subj('JOB UPDATE', wo),
+        body: join(['Your job is waiting on material we ordered for it.', '',
+          'We will set your date once that material is on its way to us, and you will get an email with your scheduled date and arrival window.',
+          '', DIV, '', 'WHERE'].concat(where(m)).concat(['', 'WHAT WE ARE DOING', noPrice(m.description), '', DIV, '', ASK, '', 'AGM-Glass'])),
+        text: 'AGM-Glass: your job (WO ' + wo + ') is waiting on material we ordered. We will set your date once it is on its way to us.' + tail
+      });
+    }
+    // missing fields: the whole line is left out (an empty WHAT WE ARE DOING keeps its header only when there is text)
+    offered.forEach(o => { o.body = o.body.replace(/\nWHAT WE ARE DOING\n\n/g, '\n').replace(/\nWHERE\n\n/g, '\n').replace(/\n{3,}/g, '\n\n'); });
+    return { to: to, offered: offered, notes: notes };
+  }
+  /** Not set yet for an unbooked ticket (only the number is known; missing lines are left out). */
+  function ticketNotSet(n) {
+    return {
+      id: 'notset', name: 'Not set yet', subject: subj('JOB UPDATE', n),
+      body: join(['Your job is in our system and we are working on your date.', '',
+        'You will get an email with your scheduled date and arrival window once it is set.', '', DIV, '', ASK, '', 'AGM-Glass']),
+      text: 'AGM-Glass: your job (WO ' + n + ') is in our system and we are working on your date. We will email your scheduled date and arrival window once it is set. Questions? Call 843-650-2468.'
+    };
+  }
+  /** "Thu 12/10, 8:00-9:30 AM" and "Thu 12/10, 8:00 - 9:30 AM" compare equal. */
+  const norm = s => String(s || '').toUpperCase().replace(/\s+/g, '').replace(/[–]/g, '-').replace(/:00/g, '');
+
+  return { mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, jobLen, phoneFmt };
+})();
+
+if (typeof module !== 'undefined') module.exports = OL;
