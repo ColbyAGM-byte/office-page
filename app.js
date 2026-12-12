@@ -3,23 +3,36 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.0';
+const VERSION = '1.1';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
 const HOURS = [7 * 60 + 30, 17 * 60 + 30];   // 7:30 AM - 5:30 PM (Colby 12/12)
 
-/* ---------- the key: in the link once, then saved here and taken out of the address bar at once ---------- */
-let KEY = '', DEPLOY = '';
+/* ---------- keys: each person's link opens once per computer; then the page remembers them by name ----------
+   Stored here (this computer only): { a: deployment, people: [{k, name}], cur: key in use, t: session for cur }.
+   A person with a PIN (Users tab) also needs a session from their PIN; switching drops the previous person's session. */
+let KEY = '', DEPLOY = '', TOKEN = '';
+let ST = { a: '', people: [], cur: '', t: '' };
+function saveST() { try { localStorage.setItem(STORE, JSON.stringify(ST)); } catch (e) { /* private window: this visit only */ } }
+function useKey(k) { KEY = k || ''; ST.cur = KEY; TOKEN = ST.t = ''; saveST(); }
+function person(k) { return ST.people.find(p => p.k === k); }
 (function takeKey() {
   const P = new URLSearchParams(location.search);
   const k = P.get('k') || '', a = P.get('a') || '';
   if (k || a) history.replaceState(null, '', location.pathname);   // never left in the address bar or history
   try {
-    if (k && a) localStorage.setItem(STORE, JSON.stringify({ k, a }));
     const s = JSON.parse(localStorage.getItem(STORE) || 'null');
-    if (s) { KEY = s.k; DEPLOY = s.a; }
-  } catch (e) { KEY = k; DEPLOY = a; }
+    if (s && s.k && !s.people) ST = { a: s.a, people: [{ k: s.k, name: '' }], cur: s.k, t: '' };   // the 1.0 format
+    else if (s && s.people) ST = Object.assign(ST, s);
+  } catch (e) { /* start empty */ }
+  if (k && a) {
+    ST.a = a;
+    if (!person(k)) ST.people.push({ k, name: '' });
+    if (ST.cur !== k) { ST.cur = k; ST.t = ''; }
+    saveST();
+  }
+  KEY = ST.cur || ''; DEPLOY = ST.a || ''; TOKEN = ST.t || '';
 })();
 const api_url = () => 'https://script.google.com/macros/s/' + encodeURIComponent(DEPLOY) + '/exec';
 
@@ -44,12 +57,13 @@ async function api(action, body, ms) {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), ms || 30000);
   try {
-    const r = await fetch(api_url(), { method: 'POST', body: JSON.stringify(Object.assign({}, body, { a: action, k: KEY })), redirect: 'follow', signal: ctl.signal });
+    const r = await fetch(api_url(), { method: 'POST', body: JSON.stringify(Object.assign({}, body, { a: action, k: KEY, t: TOKEN })), redirect: 'follow', signal: ctl.signal });
     let j;
     try { j = await r.json(); } catch (e) { throw new Error('Google sent no answer'); }
-    if (j.error === 'not allowed') { showSignin('This link is not allowed (turned off or wrong). Ask Colby for a new link.'); throw new Error('not allowed'); }
+    if (j.error === 'not allowed') { showPeople('That link is not allowed (turned off or wrong). Ask Colby for a new link.'); throw new Error('not allowed'); }
+    if (j.error === 'pin') { nameIt(KEY, j.user); showPin(KEY); throw new Error('PIN needed'); }
     if (!j.ok) throw new Error(j.error || 'Google said no');
-    if (j.user) { S.user = j.user; S.role = j.role; $('#who').textContent = 'Signed in as ' + j.user; }
+    if (j.user) { S.user = j.user; S.role = j.role; $('#who').textContent = 'Signed in as ' + j.user; nameIt(KEY, j.user); }
     return j;
   } catch (e) {
     if (e && e.name === 'AbortError') throw new Error('Google took too long');
@@ -57,30 +71,94 @@ async function api(action, body, ms) {
   } finally { clearTimeout(timer); }
 }
 
-/* ---------- sign in / switch ---------- */
-function showSignin(msg) {
-  $('#signin').hidden = false; $('#lookup').hidden = true; $('#today').hidden = true;
-  $('#signin-err').textContent = msg || '';
+/* ---------- sign in / switch (12/12: names on this computer, optional PIN, Forget asks first) ---------- */
+function nameIt(k, name) { const p = person(k); if (p && name && p.name !== name) { p.name = name; saveST(); } }
+function panel(on) {
+  $('#signin').hidden = !on;
+  $('#lookup').hidden = on || S.tab !== 'lookup';
+  $('#today').hidden = on || S.tab !== 'today';
 }
+/** Switch / signed out: the people remembered here, plus "add someone" with a private link. Changes nothing yet. */
+function showPeople(msg) {
+  panel(true);
+  $('#pin-form').hidden = true; $('#add-box').hidden = false;
+  const list = ST.people.filter(p => p.k);
+  $('#people-box').hidden = !list.length;
+  $('#add-title').textContent = list.length ? 'Someone else' : 'Open your private link';
+  $('#add-hint').textContent = list.length ? 'New on this computer? Paste the private link Colby sent you:' : 'This page opens from the private link Colby sends you. Paste it here if you have it:';
+  $('#people').innerHTML = list.map((p, i) =>
+    '<div class="person"><button data-pick="' + i + '"' + (p.k === KEY && S.user ? ' class="on"' : '') + '>' + esc(p.name || 'Saved link ' + (i + 1)) + '</button>' +
+    '<a href="#" class="forget" data-forget="' + i + '">Forget</a></div>').join('');
+  $('#signin-err').textContent = msg || '';
+  $('#signin-cancel').hidden = !(KEY && S.user);   // only when someone is signed in to go back to
+}
+function showSignin(msg) { showPeople(msg); }
+function showPin(k) {
+  panel(true);
+  const p = person(k) || {};
+  $('#people-box').hidden = true; $('#add-box').hidden = true;
+  $('#pin-form').hidden = false;
+  $('#pin-title').textContent = 'PIN for ' + (p.name || 'this person');
+  $('#pin').value = ''; $('#signin-err').textContent = '';
+  $('#signin-cancel').hidden = true;
+  setTimeout(() => $('#pin').focus(), 0);
+}
+function closePanel() {
+  $('#add-box').hidden = false; $('#signin-err').textContent = '';
+  panel(false);
+  if (S.tab === 'lookup') $('#q').focus(); else loadDay(S.day);
+}
+async function pick(k) {
+  if (k === KEY && S.user) { closePanel(); return; }   // already signed in as this person
+  useKey(k); S.user = ''; $('#who').textContent = '';
+  $('#signin-err').textContent = 'Opening...';
+  try { await api('me', {}); closePanel(); }
+  catch (err) { if (err.message !== 'PIN needed' && err.message !== 'not allowed') $('#signin-err').textContent = err.message; }
+}
+$('#people').addEventListener('click', e => {
+  const b = e.target.closest('[data-pick]'), f = e.target.closest('[data-forget]');
+  const list = ST.people.filter(p => p.k);
+  if (b) { pick(list[+b.dataset.pick].k); return; }
+  if (f) {
+    e.preventDefault();
+    const p = list[+f.dataset.forget];
+    if (!confirm('Forget ' + (p.name || 'this saved link') + ' on this computer?\n\nThey will need their private link from Colby again.')) return;
+    ST.people = ST.people.filter(x => x.k !== p.k);
+    if (p.k === KEY) { useKey(''); S.user = ''; $('#who').textContent = ''; }
+    saveST();
+    showPeople();
+  }
+});
+$('#pin-form').addEventListener('submit', async e => {
+  e.preventDefault();
+  const pin = $('#pin').value.trim();
+  if (!/^\d{4}$/.test(pin)) { $('#signin-err').textContent = 'The PIN is 4 numbers.'; return; }
+  $('#signin-err').textContent = 'Checking...';
+  try {
+    const r = await fetch(api_url(), { method: 'POST', body: JSON.stringify({ a: 'unlock', k: KEY, pin }), redirect: 'follow' });
+    const j = await r.json();
+    if (j.ok) { TOKEN = ST.t = j.t || ''; saveST(); $('#pin').value = ''; await api('me', {}); closePanel(); return; }
+    $('#pin').value = '';
+    $('#signin-err').textContent = j.error === 'wrong' ? 'Wrong PIN - ' + j.left + (j.left === 1 ? ' try' : ' tries') + ' left.'
+      : j.error === 'locked' ? 'Too many wrong PINs. Wait 15 minutes, or ask Colby.'
+      : j.error === 'not allowed' ? 'That link is not allowed (turned off or wrong). Ask Colby for a new link.' : (j.error || 'Google said no');
+  } catch (err) { $('#signin-err').textContent = 'Google sent no answer - try again.'; }
+});
+$('#pin-back').addEventListener('click', () => { useKey(''); S.user = ''; $('#who').textContent = ''; $('#add-box').hidden = false; showPeople(); });
 $('#signin-form').addEventListener('submit', e => {
   e.preventDefault();
   try {
     const u = new URL($('#signin-link').value.trim());
     const k = u.searchParams.get('k'), a = u.searchParams.get('a');
     if (!k || !a) throw new Error();
-    localStorage.setItem(STORE, JSON.stringify({ k, a }));
-    KEY = k; DEPLOY = a;
+    ST.a = a; DEPLOY = a;
+    if (!person(k)) ST.people.push({ k, name: '' });
     $('#signin-link').value = '';
-    $('#signin').hidden = true;
-    start();
+    pick(k);
   } catch (err) { $('#signin-err').textContent = 'That is not a private link.'; }
 });
-$('#switch').addEventListener('click', e => {
-  e.preventDefault();
-  try { localStorage.removeItem(STORE); } catch (err) { /* fine */ }
-  KEY = ''; DEPLOY = ''; S.user = ''; $('#who').textContent = '';
-  showSignin('Signed out on this computer. Open your own private link.');
-});
+$('#signin-cancel').addEventListener('click', () => closePanel());
+$('#switch').addEventListener('click', e => { e.preventDefault(); showPeople(); });   // nothing changes until a name is picked
 
 /* ---------- tabs ---------- */
 function setTab(t) {
@@ -374,7 +452,7 @@ $('#columns').addEventListener('click', e => {
 
 /* ---------- real time: only while someone is looking (Final review 8) ---------- */
 function inHours() { const m = nowMin(); return m >= HOURS[0] && m < HOURS[1]; }
-function watching() { return S.tab === 'today' && document.visibilityState === 'visible' && S.day === todayStr() && inHours() && KEY; }
+function watching() { return $('#signin').hidden && S.tab === 'today' && document.visibilityState === 'visible' && S.day === todayStr() && inHours() && KEY; }
 setInterval(async () => {
   if (!watching()) return;
   try {
@@ -389,10 +467,10 @@ document.addEventListener('visibilitychange', () => { if (watching() && Date.now
 
 /* ---------- start ---------- */
 async function start() {
-  if (!KEY || !DEPLOY) { showSignin(); return; }
+  if (!KEY || !DEPLOY) { showPeople(); return; }
   $('#lookup').hidden = S.tab !== 'lookup';
   $('#today').hidden = S.tab !== 'today';
-  try { await api('me', {}); } catch (err) { if (err.message !== 'not allowed') toast(err.message); }
+  try { await api('me', {}); } catch (err) { if (err.message !== 'not allowed' && err.message !== 'PIN needed') toast(err.message); }
   if (S.tab === 'lookup') $('#q').focus();
 }
 start();

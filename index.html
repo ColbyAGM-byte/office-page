@@ -7,7 +7,7 @@
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <title>AGM Office</title>
-<link rel="stylesheet" href="style.css?v=1.0">
+<link rel="stylesheet" href="style.css?v=1.1">
 </head>
 <body>
 <header class="top">
@@ -21,10 +21,22 @@
 
 <main>
   <section id="signin" class="signin" hidden>
-    <h2>Open your private link</h2>
-    <p>This page opens from the private link Colby sends you. Paste it here if you have it:</p>
-    <form id="signin-form"><input id="signin-link" type="url" placeholder="https://..." autocomplete="off" spellcheck="false"><button>Open</button></form>
+    <div id="people-box" hidden>
+      <h2>Who is using this computer?</h2>
+      <div id="people" class="people"></div>
+    </div>
+    <form id="pin-form" class="pin-form" hidden autocomplete="off">
+      <h2 id="pin-title">PIN</h2>
+      <input id="pin" type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" placeholder="PIN" aria-label="PIN" autocomplete="off">
+      <button>Open</button> <button type="button" id="pin-back" class="ghost">Back</button>
+    </form>
+    <div id="add-box">
+      <h2 id="add-title">Open your private link</h2>
+      <p id="add-hint">This page opens from the private link Colby sends you. Paste it here if you have it:</p>
+      <form id="signin-form"><input id="signin-link" type="url" placeholder="https://..." autocomplete="off" spellcheck="false"><button>Open</button></form>
+    </div>
     <p class="err" id="signin-err"></p>
+    <p><button type="button" id="signin-cancel" class="ghost" hidden>Cancel</button></p>
   </section>
 
   <section id="lookup" class="pane">
@@ -62,7 +74,7 @@
 </div>
 <div id="toast" class="toast" hidden></div>
 
-<script src="logic.js?v=1.0"></script>
-<script src="app.js?v=1.0"></script>
+<script src="logic.js?v=1.1"></script>
+<script src="app.js?v=1.1"></script>
 </body>
 </html>
