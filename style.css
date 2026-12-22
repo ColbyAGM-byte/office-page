@@ -69,6 +69,9 @@ table.visits td, table.visits th { border-bottom:1px solid var(--line); padding:
 .thumbs { display:flex; flex-wrap:wrap; gap:6px; }
 .thumbs img { height:110px; border-radius:6px; cursor:zoom-in; }
 
+/* Ticket check */
+.tickets { max-width:720px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px 14px; }
+
 /* Today */
 .daybar { display:flex; align-items:center; gap:8px; margin-bottom:10px; flex-wrap:wrap; }
 .daybar h2 { margin:0 12px; font-size:18px; }

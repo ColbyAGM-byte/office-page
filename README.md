@@ -1,7 +1,7 @@
 # AGM Office page (Phase 1)
 
 Static desktop page for the AGM Glass office: Look up, Today (live crew status, arrival estimate), the Office panel,
-ready-to-use messages (Copy only) and Open event. Read only: it changes nothing in the calendars or the crew app.
+ready-to-use messages (Copy only), Open event, and Ticket check (tickets not booked yet). Read only: it changes nothing in the calendars or the crew app.
 
 - Served by GitHub Pages from this repo. The Google side is an Apps Script web app kept in the private
   `agm-scripts` repo (`office-page/`), which checks every call's key.
