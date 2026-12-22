@@ -318,6 +318,44 @@ const OL = (function () {
     if (/\bCOMPLETED\b/i.test(t)) return { cls: 'done', text: 'Completed' };
     return { cls: '', text: '' };
   }
+  /**
+   * What kind of visit it was: 'Measure', 'Install' or '' (a service call, repair, delivery...), from the first line of
+   * the job details ("Measure - fogged IG", "WARRANTY. Install (homeowner)"), else the title ("- RE-MEASURE -").
+   */
+  function visitKind(v) {
+    const line = String(v.line || '').replace(/^((return trip|warranty|call-?back|extra help)\b[\s\-.:]*)+(WO \d+[\s,\-]*)?/i, '');
+    const m = /^(re-?)?(measure|install)\b/i.exec(line) || /\b(re-?)?(measure|install)\b/i.exec(String(v.title || ''));
+    return !m ? '' : /^m/i.test(m[2]) ? 'Measure' : 'Install';
+  }
+  /**
+   * "Completed 12/7" -> "Measure complete 12/7" / "Install complete 12/7". The crew app's "Install complete" on a measure
+   * visit wins. An EXTRA HELP visit that doesn't say goes by the main visit that day. Any other visit keeps "Completed".
+   */
+  function endedText(v, visits, crew) {
+    const ended = String(v.ended || '');
+    if (!/^Completed\b/i.test(ended)) return ended;
+    const onMeasure = (crew || []).some(c => c.id === v.id && c.date === v.date && c.close && c.close.result === 'Done' && c.close.kind === 'Install on measure');
+    let kind = onMeasure ? 'Install' : visitKind(v);
+    if (!kind && /\bEXTRA HELP\b/i.test(v.title)) {
+      kind = (visits || []).filter(x => x.date === v.date && !/\bEXTRA HELP\b/i.test(x.title) && !/^Cancell?ed/i.test(x.cal)).map(visitKind).filter(String)[0] || '';
+    }
+    return kind ? ended.replace(/^Completed/i, kind + ' complete') : ended;
+  }
+  /**
+   * A visit on the Cancelled or Rescheduled calendar: 'Cancelled', 'Rescheduled' or '' (can't tell). Read from the title
+   * ("- CANCELLED by customer", "- POSTPONED, needs parts"), else a first line that starts with such a word. A new date
+   * wins: "CANCELLED, rebooked 11/17" is Rescheduled. No word at all: Rescheduled when the same kind of visit is on a
+   * crew's calendar later.
+   */
+  function offKind(v, visits) {
+    const read = s => {
+      s = String(s || '').replace(/\bnot\s+(be\s+)?(reschedul|rebook)\w*/gi, '');   // "will not be rescheduled"
+      return /\b(reschedul|rebook|postpone)\w*|\bmoved\b/i.test(s) ? 'Rescheduled' : /\b(cancel|void)\w*/i.test(s) ? 'Cancelled' : '';
+    };
+    const line = String(v.line || '');
+    return read(v.title) || (/^(cancel|reschedul|postpone|moved|void)/i.test(line) ? read(line) : '') ||
+      ((visits || []).some(x => x.date > v.date && !/^Cancell?ed/i.test(x.cal) && visitKind(x) === visitKind(v)) ? 'Rescheduled' : '');
+  }
   /** Customer line for a visit today or ahead: C confirmed (green), S sent / told - no reply (yellow), N not contacted (red). */
   function customerLine(cf, how) {
     if (cf === 'C') return { cls: 'g', text: 'Customer confirmed', how: how || '' };
@@ -326,7 +364,7 @@ const OL = (function () {
     return null;
   }
 
-  return { outcome, customerLine, mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, ticketAge, ticketCount, jobLen, phoneFmt };
+  return { outcome, visitKind, endedText, offKind, customerLine, mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, ticketAge, ticketCount, jobLen, phoneFmt };
 })();
 
 if (typeof module !== 'undefined') module.exports = OL;

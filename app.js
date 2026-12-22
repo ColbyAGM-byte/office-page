@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.7';
+const VERSION = '1.8';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -190,14 +190,19 @@ async function search(older) {
   } catch (err) { $('#results').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; }
 }
 
-/** One visit's chip: how it ended (green / yellow / grey) or, today and ahead, the Customer line (green / yellow / red). */
-function visitChip(v, long) {
-  if (/^Cancell?ed/i.test(v.cal) || /^Cancell?ed/i.test(v.ended || '')) return '<span class="chip gr">' + esc(long ? 'Cancelled or rescheduled' : 'cancelled') + '</span>';
+/** One visit's chip: how it ended (green / yellow, grey cancelled, blue rescheduled) or, today and ahead, the Customer line
+    (green / yellow / red). visits: every visit of the job. open: the open job, for the Visits box - spells the chip out
+    and says measure or install complete. */
+function visitChip(v, visits, open) {
+  if (/^Cancell?ed/i.test(v.cal) || /^Cancell?ed/i.test(v.ended || '')) {
+    const off = OL.offKind(v, visits);
+    return '<span class="chip ' + (off === 'Rescheduled' ? 'b' : 'gr') + '">' + (off || 'Cancelled or rescheduled') + '</span>';
+  }
   const out = OL.outcome(null, v.ended && /Partly/i.test(v.ended) ? 'PARTIALLY COMPLETED' : v.ended ? 'COMPLETED' : '');
-  if (out.cls) return '<span class="chip ' + (out.cls === 'done' ? 'g' : 'y') + '">' + esc(v.ended) + '</span>';
+  if (out.cls) return '<span class="chip ' + (out.cls === 'done' ? 'g' : 'y') + '">' + esc(open ? OL.endedText(v, visits, open.crew) : v.ended) + '</span>';
   if (v.date >= todayStr()) {
     const cl = OL.customerLine(v.cf, v.ch);
-    if (cl) return '<span class="chip ' + cl.cls + '"><span class="dot"></span>' + esc(cl.text + (long && cl.how ? ' - ' + cl.how : '')) + '</span>';
+    if (cl) return '<span class="chip ' + cl.cls + '"><span class="dot"></span>' + esc(cl.text + (open && cl.how ? ' - ' + cl.how : '')) + '</span>';
   }
   return v.told ? '<span class="chip">' + esc(v.told) + '</span>' : '';
 }
@@ -211,7 +216,7 @@ function renderResults(j, older) {
     g.jobs.forEach(job => {
       const v0 = job.visits[0] || {};
       const i = S.results.push({ cal: v0.cal, id: v0.id }) - 1;
-      const vis = job.visits.slice(0, 4).map(v => esc(dateLbl(v.date) + ' ' + OL.range12(v.start, v.end) + ' ' + v.cal) + ' ' + visitChip(v)).join('<br>');
+      const vis = job.visits.slice(0, 4).map(v => esc(dateLbl(v.date) + ' ' + OL.range12(v.start, v.end) + ' ' + v.cal) + ' ' + visitChip(v, job.visits)).join('<br>');
       h += '<div class="jobline" data-i="' + i + '"><span class="num">' + esc(job.label) + '</span> ' + esc(job.title) +
         (job.open ? ' <span class="pill open">open</span>' : '') + (job.origInv ? ' <span class="pill">call-back on ' + esc(job.origInv) + '</span>' : '') +
         '<div class="sub">' + esc(job.address) + '</div><div class="visits">' + vis + (job.visits.length > 4 ? '<br>+ ' + (job.visits.length - 4) + ' more' : '') + '</div></div>';
@@ -277,7 +282,7 @@ function renderJob(j) {
   h += '<div class="panels">';
   // visits
   h += '<div class="panel wide all-visits"><h4>Visits</h4><table class="visits"><tr><th>Date</th><th>Window</th><th>Crew</th><th>Told</th><th>Customer / how it ended</th></tr>' +
-    job.visits.map(v => '<tr><td>' + esc(dateLbl(v.date)) + '</td><td>' + esc(OL.range12(v.start, v.end)) + '</td><td>' + esc(v.cal) + '</td><td>' + esc(v.told) + '</td><td>' + visitChip(v, true) + '</td></tr>').join('') +
+    job.visits.map(v => '<tr><td>' + esc(dateLbl(v.date)) + '</td><td>' + esc(OL.range12(v.start, v.end)) + '</td><td>' + esc(v.cal) + '</td><td>' + esc(v.told) + '</td><td>' + visitChip(v, job.visits, j) + '</td></tr>').join('') +
     '</table>' + (ev.sent && ev.sent.length ? '<div class="sub">Emails logged: ' + ev.sent.map(s => esc(s.on + ' ' + ({ rr: 'request received', pw: 'planned week', conf: 'confirmation', rem: 'reminder', tfc: 'time frame change', ack: 'acknowledgement' }[s.kind] || s.kind) + (s.what ? ' (' + s.what + ')' : ''))).join(' · ') + '</div>' : '') + '</div>';
   // Office panel
   h += '<div class="panel"><h4>Office</h4>' + (ev.office.length ? '<div class="lines">' + ev.office.map(esc).join('\n') + '</div>' : '<span class="hint">No OFFICE: lines</span>') + '</div>';
