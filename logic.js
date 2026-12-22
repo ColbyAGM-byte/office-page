@@ -75,7 +75,7 @@ const OL = (function () {
   /**
    * stops: one column's job stops in order [{id, start, end, ws, we, est, estDays, day, address, customer}]
    * rows: {eventId: crew app row}, drive: {'addrA→addrB': {min, guessed}}, now: minutes since midnight.
-   * -> {eventId: {lo, hi, after, drive, guessed, early, late, notStarted, over}}  (over is on the current stop)
+   * -> {eventId: {lo, hi, after, drive, guessed, early, late, passed, notStarted, over}}  (over is on the current stop)
    */
   function estimate(stops, rows, drive, now) {
     const out = {};
@@ -112,6 +112,7 @@ const OL = (function () {
       k++;
       const spread = k === 1 ? 15 : 30;
       e.lo = arr - spread; e.hi = arr + spread; e.at = arr;
+      if (now > e.hi) e.passed = true;                                        // the whole range is behind us and still no Time in
       if (wS != null && arr < wS) e.early = true;
       else if (wE != null && arr > wE) e.late = true;
       e.win = [s.ws || s.start, s.we || s.end];
@@ -125,6 +126,7 @@ const OL = (function () {
   /** The card's estimate line. */
   function estimateText(e) {
     if (!e || e.lo == null) return '';
+    if (e.passed) return 'No Time in yet - was expected ' + range12(hhmm(e.lo), hhmm(e.hi)) + (e.late ? ' - likely late - call the customer' : '');
     let t = 'Likely there ' + range12(hhmm(e.lo), hhmm(e.hi));
     if (e.notStarted) t += ' (not started yet)';
     else if (e.after) t += ' (after ' + e.after + ', ' + e.drive + ' min drive' + (e.guessed ? ' - drive time guessed' : '') + ')';
