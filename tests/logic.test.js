@@ -178,5 +178,16 @@ test('12/12 Customer line: confirmed green, sent yellow, not contacted red', () 
   assert.strictEqual(OL.customerLine('N').cls, 'r');
   assert.strictEqual(OL.customerLine(''), null);
 });
+test('Ticket check: age in calendar days, across a month and a clock change', () => {
+  assert.strictEqual(OL.ticketAge('2026-12-22', '2026-12-22'), 'today');
+  assert.strictEqual(OL.ticketAge('2026-12-21', '2026-12-22'), '1 day');
+  assert.strictEqual(OL.ticketAge('2026-11-20', '2026-12-22'), '32 days');
+  assert.strictEqual(OL.ticketAge('2026-10-31', '2026-11-02'), '2 days');
+  assert.strictEqual(OL.ticketAge('2027-03-13', '2027-03-15'), '2 days');
+});
+test('Ticket check: count line', () => {
+  assert.strictEqual(OL.ticketCount([{ where: 'In Intake' }, { where: 'Needs Info' }, { where: 'In Intake' }]), '3 tickets not booked: 2 In Intake, 1 Needs Info');
+  assert.strictEqual(OL.ticketCount([{ where: 'Needs Info' }]), '1 ticket not booked: 0 In Intake, 1 Needs Info');
+});
 console.log('\n' + passed + ' passed, ' + failed + ' failed');
 process.exit(failed ? 1 : 0);

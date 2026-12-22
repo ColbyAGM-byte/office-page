@@ -287,6 +287,18 @@ const OL = (function () {
       text: 'AGM-Glass: your job (WO ' + n + ') is in our system and we are working on your date. We will email your scheduled date and arrival window once it is set. Questions? Call 843-650-2468.'
     };
   }
+  /* ---------- Ticket check ---------- */
+  /** How long a ticket has waited, in calendar days: "today", "1 day", "31 days". */
+  const ticketAge = (day, today) => {
+    const n = Math.max(0, Math.round((toDate(today) - toDate(day)) / 864e5));
+    return n === 0 ? 'today' : n + (n === 1 ? ' day' : ' days');
+  };
+  /** "3 tickets not booked: 2 In Intake, 1 Needs Info" */
+  const ticketCount = list => {
+    const by = w => list.filter(t => t.where === w).length;
+    return list.length + (list.length === 1 ? ' ticket' : ' tickets') + ' not booked: ' + by('In Intake') + ' In Intake, ' + by('Needs Info') + ' Needs Info';
+  };
+
   /** "Thu 12/10, 8:00-9:30 AM" and "Thu 12/10, 8:00 - 9:30 AM" compare equal. */
   const norm = s => String(s || '').toUpperCase().replace(/\s+/g, '').replace(/[–]/g, '-').replace(/:00/g, '');
 
@@ -314,7 +326,7 @@ const OL = (function () {
     return null;
   }
 
-  return { outcome, customerLine, mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, jobLen, phoneFmt };
+  return { outcome, customerLine, mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, ticketAge, ticketCount, jobLen, phoneFmt };
 })();
 
 if (typeof module !== 'undefined') module.exports = OL;

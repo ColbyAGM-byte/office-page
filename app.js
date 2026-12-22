@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.3';
+const VERSION = '1.4';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -78,6 +78,7 @@ function panel(on) {
   $('#signin').hidden = !on;
   $('#lookup').hidden = on || S.tab !== 'lookup';
   $('#today').hidden = on || S.tab !== 'today';
+  $('#tickets').hidden = on || S.tab !== 'tickets';
 }
 /** Switch / signed out: the people remembered here, plus "add someone" with a private link. Changes nothing yet. */
 function showPeople(msg) {
@@ -107,7 +108,7 @@ function showPin(k) {
 function closePanel() {
   $('#add-box').hidden = false; $('#signin-err').textContent = '';
   panel(false);
-  if (S.tab === 'lookup') $('#q').focus(); else loadDay(S.day);
+  if (S.tab === 'lookup') $('#q').focus(); else if (S.tab === 'tickets') loadTickets(); else loadDay(S.day);
 }
 async function pick(k) {
   if (k === KEY && S.user) { closePanel(); return; }   // already signed in as this person
@@ -168,7 +169,9 @@ function setTab(t) {
   document.querySelectorAll('.tab').forEach(b => { const on = b.dataset.tab === t; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
   $('#lookup').hidden = t !== 'lookup';
   $('#today').hidden = t !== 'today';
+  $('#tickets').hidden = t !== 'tickets';
   if (t === 'today') loadDay(S.day);
+  else if (t === 'tickets') loadTickets();
   else $('#q').focus();
 }
 document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => setTab(b.dataset.tab)));
@@ -558,6 +561,30 @@ setInterval(async () => {
 // re-draw every minute for Late / estimates even without new rows
 setInterval(() => { if (S.tab === 'today' && document.visibilityState === 'visible') { renderDay(); if (Date.now() - S.lastOk > 3 * POLL_MS && watching()) fail(); } }, 60000);
 document.addEventListener('visibilitychange', () => { if (watching() && Date.now() - S.lastOk > POLL_MS) loadDay(S.day); });
+
+/* =================== Ticket check (read only) =================== */
+let ticketSeq = 0;
+async function loadTickets(fresh) {
+  const seq = ++ticketSeq, k = KEY;
+  $('#tickets-stamp').textContent = '';
+  $('#tickets-list').innerHTML = '<p class="hint">Reading the ticket folders...</p>';
+  try {
+    const j = await api('tickets', { fresh: !!fresh }, 45000);
+    if (seq !== ticketSeq || k !== KEY) return;
+    renderTickets(j);
+    $('#tickets-stamp').textContent = 'Updated ' + OL.t12(OL.hhmm(nowMin()));
+  } catch (err) { if (seq === ticketSeq) $('#tickets-list').innerHTML = '<p class="err">' + esc(err.message) + '</p>'; }
+}
+function renderTickets(j) {
+  const list = j.tickets || [], failed = j.failed || [];
+  let h = failed.map(f => '<p class="err">The ' + esc(f) + ' folder could not be read, so its tickets are missing here. Tell Colby.</p>').join('');
+  if (list.length) {
+    h += '<p>' + esc(OL.ticketCount(list)) + '</p><table class="visits"><tr><th>Ticket</th><th>Folder</th><th>Waiting</th><th>Added</th></tr>' +
+      list.map(t => '<tr><td><b>' + esc(t.n) + '</b></td><td>' + esc(t.where) + '</td><td>' + esc(OL.ticketAge(t.day, j.today)) + '</td><td>' + esc(dateLbl(t.day)) + '</td></tr>').join('') + '</table>';
+  } else if (!failed.length) h += '<p class="hint">Every ticket in Intake and Needs Info is booked.</p>';
+  $('#tickets-list').innerHTML = h;
+}
+$('#tickets-refresh').addEventListener('click', () => loadTickets(true));
 
 /* ---------- start ---------- */
 async function start() {
