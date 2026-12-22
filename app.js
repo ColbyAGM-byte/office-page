@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.6';
+const VERSION = '1.7';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -270,12 +270,13 @@ function renderJob(j) {
     (ev.origInv ? ' <a href="#" data-search="' + esc(ev.origInv) + '">Call-back on original invoice ' + esc(ev.origInv) + '</a>' : '') + '</div>';
   h += '<div class="actions">' + (ev.link ? '<a class="btn" href="' + esc(ev.link) + '" target="_blank" rel="noopener noreferrer">Open event</a>' : '') +
     (j.photos.folder ? '<a class="btn" href="' + esc(j.photos.folder) + '" target="_blank" rel="noopener noreferrer">Photo folder' + (j.photos.count != null ? ' (' + j.photos.count + ')' : '') + '</a>' +
-      (j.photos.count ? ' <button class="ghost" id="view-photos">View photos and scans</button>' : '') : '<span class="hint">No JOB PHOTOS folder attached</span>') + '</div>';
+      (j.photos.count ? ' <button class="ghost" id="view-photos">View photos and scans</button>' : '') : '<span class="hint">No JOB PHOTOS folder attached</span>') +
+    ' <button class="ghost" id="print-job" title="Prints this job on one page (without the ready-to-use messages)">Print</button></div>';
   if (ev.flags && ev.flags.length) h += '<div class="note">' + ev.flags.map(esc).join('<br>') + '</div>';
 
   h += '<div class="panels">';
   // visits
-  h += '<div class="panel wide"><h4>Visits</h4><table class="visits"><tr><th>Date</th><th>Window</th><th>Crew</th><th>Told</th><th>Customer / how it ended</th></tr>' +
+  h += '<div class="panel wide all-visits"><h4>Visits</h4><table class="visits"><tr><th>Date</th><th>Window</th><th>Crew</th><th>Told</th><th>Customer / how it ended</th></tr>' +
     job.visits.map(v => '<tr><td>' + esc(dateLbl(v.date)) + '</td><td>' + esc(OL.range12(v.start, v.end)) + '</td><td>' + esc(v.cal) + '</td><td>' + esc(v.told) + '</td><td>' + visitChip(v, true) + '</td></tr>').join('') +
     '</table>' + (ev.sent && ev.sent.length ? '<div class="sub">Emails logged: ' + ev.sent.map(s => esc(s.on + ' ' + ({ rr: 'request received', pw: 'planned week', conf: 'confirmation', rem: 'reminder', tfc: 'time frame change', ack: 'acknowledgement' }[s.kind] || s.kind) + (s.what ? ' (' + s.what + ')' : ''))).join(' · ') + '</div>' : '') + '</div>';
   // Office panel
@@ -291,9 +292,10 @@ function renderJob(j) {
   if (j.related.length) h += '<div class="panel"><h4>Same customer / same address</h4>' + j.related.map(r => '<div><a href="#" data-open="' + esc(r.cal) + '|' + esc(r.id) + '">' + esc(dateLbl(r.date) + ' ' + r.label) + '</a> ' + esc(r.title) + ' <span class="pill">' + esc(r.why) + '</span>' + (r.access ? '<div class="sub">ACCESS: ' + esc(r.access) + '</div>' : '') + '</div>').join('') + '</div>';
   if (j.feedback.length) h += '<div class="panel"><h4>Customer feedback</h4>' + j.feedback.map(f => '<div><b>' + esc(dateLbl(f.date)) + '</b> ' + esc(f.title) + '<div class="sub">' + esc(f.text) + '</div></div>').join('') + '</div>';
   // messages
-  h += '<div class="panel wide"><h4>Ready-to-use messages (Copy only - paste into a new info@ email)</h4>' + messagesHtml(j) + '</div>';
+  h += '<div class="panel wide messages"><h4>Ready-to-use messages (Copy only - paste into a new info@ email)</h4>' + messagesHtml(j) + '</div>';
   h += '</div>';
   $('#job').innerHTML = h;
+  $('#print-job').addEventListener('click', () => window.print());
   const vp = $('#view-photos'); if (vp) vp.addEventListener('click', () => viewPhotos(ev.cal, ev.id));
 }
 
@@ -315,6 +317,35 @@ function crewPanel(list) {
     return h + '</div>';
   }).join('<hr>');
 }
+
+/* ---------- print one job on one page (the Print button or Ctrl+P) ----------
+   The print layout is a fixed letter-page width with every size in em, so the text starts at a comfortable size
+   and only gets smaller until the job fits. A long job then drops the side-by-side boxes for two running columns
+   ("packed"), which wastes no space. Nothing is cut: past the smallest size it runs onto a second page. */
+const PAGE = { margin: 0.4, height: (11 - 2 * 0.4) * 96 - 10, max: 14, easy: 10.5, min: 7 };   // inches; then screen pixels (96 = 1 inch)
+window.addEventListener('beforeprint', () => {
+  if (S.tab !== 'lookup' || $('#lookup').hidden || !$('#job .panels')) return;   // no job open
+  const job = $('#job'), now = new Date();
+  job.dataset.printed = 'AGM Office - printed ' + dateLbl(OL.ymd(now)) + ' ' + OL.t12(OL.hhmm(nowMin()));
+  const page = document.createElement('style');
+  page.id = 'print-page';
+  page.textContent = '@page { size: letter portrait; margin: ' + PAGE.margin + 'in; }';   // this job only, not the day sheet
+  document.head.appendChild(page);
+  document.body.classList.add('print-job');
+  const fit = (from, to) => {
+    for (let px = from; px >= to; px -= 0.25) {
+      job.style.fontSize = px + 'px';
+      if (job.getBoundingClientRect().height <= PAGE.height) return true;
+    }
+    return false;
+  };
+  if (!fit(PAGE.max, PAGE.easy)) { document.body.classList.add('print-packed'); fit(PAGE.max, PAGE.min); }
+});
+window.addEventListener('afterprint', () => {
+  document.body.classList.remove('print-job', 'print-packed');
+  $('#job').style.fontSize = '';
+  const page = $('#print-page'); if (page) page.remove();
+});
 
 /* ---------- messages (Copy only) ---------- */
 function messagesHtml(j) {
