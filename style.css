@@ -133,7 +133,7 @@ table.visits td, table.visits th { border-bottom:1px solid var(--line); padding:
 .toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%); background:var(--ink); color:#fff; padding:8px 16px; border-radius:8px; z-index:30; }
 
 @media print {
-  .top, .daybar button, .stamp, .activity, #lookup, .viewer, .toast { display:none !important; }
+  .top, .daybar button, .stamp, .activity, body:not(.print-job) #lookup, .viewer, .toast { display:none !important; }
   body { background:#fff; font-size:11px; }
   main { padding:0; }
   .daybar h2 { margin:0 0 6px; }
@@ -142,3 +142,27 @@ table.visits td, table.visits th { border-bottom:1px solid var(--line); padding:
   .stop { background:#fff !important; }
   .stop .live, .stop .est { display:none; }
 }
+
+/* One job on one page (app.js sets print-job and the text size while printing) */
+body.print-job { background:#fff; }
+.print-job main { padding:0; }
+.print-job .top, .print-job .searchbar, .print-job .results, .print-job .job .actions, .print-job .panel.messages,
+.print-job .viewer, .print-job .toast { display:none !important; }
+.print-job .split { display:block; }
+.print-job .job { width:7.7in; min-height:0; padding:0; border:0; border-radius:0; line-height:1.3; overflow-wrap:anywhere; }
+.print-job .job::before { content:attr(data-printed); display:block; font-size:.75em; color:var(--soft); }
+.print-job .job h2 { font-size:1.4em; margin:0 0 .1em; }
+.print-job .job .state { font-size:1.05em; margin-bottom:.4em; }
+.print-job .job a { color:inherit; text-decoration:none; }
+.print-job .panels { gap:.5em; }
+.print-job .panel { padding:.4em .6em; border-color:#999; border-radius:.4em; background:#fff; }
+.print-job .panel h4 { font-size:.85em; margin:0 0 .2em; }
+.print-job .panel hr { margin:.3em 0; }
+.print-job table.visits { font-size:.95em; }
+.print-job table.visits td, .print-job table.visits th { padding:.2em .4em; }
+.print-job .job .sub { font-size:.92em; }
+.print-job .pill, .print-job .chip { font-size:.85em; padding:.05em .5em; white-space:normal; }
+.print-packed .panels { display:block; columns:2; column-gap:.6em; }
+.print-packed .panel { margin-bottom:.5em; }
+.print-packed .panel.all-visits { column-span:all; }
+.print-packed .panel h4 { break-after:avoid; }
