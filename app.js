@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.5';
+const VERSION = '1.6';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -581,7 +581,7 @@ function renderTickets(j) {
   if (j.reasons === false) h += '<p class="err">The reasons could not be read right now. Try Refresh now.</p>';
   if (list.length) {
     h += '<p>' + esc(OL.ticketCount(list)) + '</p><table class="visits"><tr><th>Ticket</th><th>Customer</th><th>Owner</th><th>Reason</th><th>Folder</th><th>Waiting</th><th>Added</th></tr>' +
-      list.map(t => '<tr><td><b>' + esc(t.n) + '</b></td><td>' + (t.cu ? esc(t.cu) : '<span class="hint">no name yet</span>') + '</td><td>' + (t.own ? esc(t.own) : '<span class="hint">no owner yet</span>') + '</td><td>' + (t.why ? esc(t.why) + (t.on ? '<div class="sub">as of ' + esc(t.on) + '</div>' : '') : '<span class="hint">no reason yet</span>') + '</td><td>' + esc(t.where) + '</td><td>' + esc(OL.ticketAge(t.day, j.today)) + '</td><td>' + esc(dateLbl(t.day)) + '</td></tr>').join('') + '</table>';
+      list.map(t => '<tr><td><b>' + esc(t.n) + '</b></td><td>' + (t.cu ? esc(t.cu) : '<span class="hint">no name yet</span>') + '</td><td>' + (t.own ? esc(t.own) : '<span class="hint">no owner yet</span>') + '</td><td>' + (t.why ? esc(t.why) + (t.on ? '<div class="sub">as of ' + esc(t.on) + '</div>' : '') : '<span class="hint">no reason yet</span>') + (t.visit ? '<div class="sub">one visit is on the calendar: ' + esc(dateLbl(t.visit)) + '</div>' : '') + '</td><td>' + esc(t.where) + '</td><td>' + esc(OL.ticketAge(t.day, j.today)) + '</td><td>' + esc(dateLbl(t.day)) + '</td></tr>').join('') + '</table>';
   } else if (!failed.length) h += '<p class="hint">Every ticket in Intake and Needs Info is booked.</p>';
   $('#tickets-list').innerHTML = h;
 }
