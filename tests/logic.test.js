@@ -52,6 +52,21 @@ test('10e. estimate after the window -> likely late (amber)', () => {
   assert.strictEqual(e.b.late, true);
   assert.ok(OL.estimateText(e.b).includes('likely late - call the customer'));
 });
+test('10f. range already passed with no Time in: "No Time in yet", never "Likely there"', () => {
+  const at = OL.estimate(stops, {}, drive, M('08:15')).a;
+  assert.ok(OL.estimateText(at).startsWith('Likely there 7:45-8:15 AM'), 'still inside the range at its last minute');
+  const e = OL.estimate(stops, {}, drive, M('08:16'));
+  assert.strictEqual(OL.estimateText(e.a), 'No Time in yet - was expected 7:45-8:15 AM');
+  assert.ok(OL.estimateText(e.b).startsWith('Likely there '), 'a later stop whose range is ahead is unchanged');
+});
+test('10g. next stop: passed range after a finished job; the late warning stays', () => {
+  const rows = { a: { tin: '08:00', tout: '09:00' } };   // next stop 9:13, 8:58-9:28
+  assert.strictEqual(OL.estimateText(OL.estimate(stops, rows, drive, M('10:00')).b), 'No Time in yet - was expected 8:58-9:28 AM');
+  const late = [stops[0], Object.assign({}, stops[1], { ws: '08:00', we: '09:00' })];
+  assert.strictEqual(OL.estimateText(OL.estimate(late, rows, drive, M('10:00')).b), 'No Time in yet - was expected 8:58-9:28 AM - likely late - call the customer');
+  const there = OL.estimate(stops, { a: rows.a, b: { tin: '09:20' } }, drive, M('10:00'));
+  assert.strictEqual(OL.estimateText(there.b), '', 'once timed in, no arrival line');
+});
 
 /* ---------- live status ---------- */
 test('stop status: not started / on site / done / late / no live status / needs close-out', () => {

@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.8';
+const VERSION = '1.9';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
