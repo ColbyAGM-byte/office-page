@@ -172,6 +172,54 @@ test('12/12 job box: tint from the crew close-out, else the title', () => {
   assert.strictEqual(OL.outcome(null, 'Smith - PARTIALLY COMPLETED 12/7').cls, 'part');
   assert.strictEqual(OL.outcome(null, 'Smith - install').cls, '');
 });
+test('Visits box: measure or install complete, from the first line, else the title', () => {
+  const t = (line, title, ended) => OL.endedText({ id: 'a', date: '2026-12-07', cal: 'Crew', line, title: title || '194500 - Smith - COMPLETED 12/7', ended: ended || 'Completed 12/7' });
+  assert.strictEqual(t('Measure - fogged IG.'), 'Measure complete 12/7');
+  assert.strictEqual(t('Re-measure - shower door.'), 'Measure complete 12/7');
+  assert.strictEqual(t('Return trip - re-measure the 2nd shower now that the stone is installed'), 'Measure complete 12/7');
+  assert.strictEqual(t('Install (contractor) per quote, from the measure completed 11/18'), 'Install complete 12/7');
+  assert.strictEqual(t('WARRANTY. Install (homeowner). Replace the mirror'), 'Install complete 12/7');
+  assert.strictEqual(t('Extra help - WO 194500, install the replacement panel'), 'Install complete 12/7');
+  assert.strictEqual(t('COMPLETED 12/7.', '98500 - Smith - MEASURE - COMPLETED 12/7'), 'Measure complete 12/7');
+  assert.strictEqual(t('Service - put the door back', '194500 - Smith - RE-INSTALL - COMPLETED 12/7'), 'Install complete 12/7');
+  assert.strictEqual(t('Install', '', 'Completed'), 'Install complete');
+  // anything else keeps its words
+  assert.strictEqual(t('Service call - door rollers'), 'Completed 12/7');
+  assert.strictEqual(t('Check - confirm a glass size (measured 11/16)'), 'Completed 12/7');
+  assert.strictEqual(t('', ' '), 'Completed 12/7');
+  assert.strictEqual(t('Install', '', 'Partly completed 12/7'), 'Partly completed 12/7');
+});
+test('Visits box: installed on the measure visit, and extra help', () => {
+  const v = { id: 'a', date: '2026-12-07', cal: 'Crew', line: 'Measure - rollers', title: '98500 - Smith - COMPLETED 12/7', ended: 'Completed 12/7' };
+  const crew = (kind, date) => [{ id: 'a', date: date || '2026-12-07', close: { result: 'Done', kind } }];
+  assert.strictEqual(OL.endedText(v, [v], crew('Install on measure')), 'Install complete 12/7');
+  assert.strictEqual(OL.endedText(v, [v], crew('Install on measure', '2026-12-08')), 'Measure complete 12/7');
+  assert.strictEqual(OL.endedText(v, [v], crew('Measure')), 'Measure complete 12/7');
+  const main = { id: 'b', date: '2026-12-11', cal: 'Crew', line: 'Install - shower door', title: '194500 - Smith - COMPLETED 12/11', ended: 'Completed 12/11' };
+  const help = { id: 'c', date: '2026-12-11', cal: 'Man', line: 'Extra help - the ticket line reads 3M', title: '194500 - Smith - EXTRA HELP - COMPLETED 12/11', ended: 'Completed 12/11' };
+  assert.strictEqual(OL.endedText(help, [v, main, help], []), 'Install complete 12/11');
+  assert.strictEqual(OL.endedText(help, [v, help], []), 'Completed 12/11');
+});
+test('Cancelled and rescheduled are told apart', () => {
+  const v = (title, line, date) => ({ date: date || '2026-12-07', cal: 'Cancelled or Rescheduled', title: '98500 - Smith' + title, line: line || 'Measure - fogged IG' });
+  const k = (title, line, visits) => OL.offKind(v(title, line), visits);
+  assert.strictEqual(k(' - CANCELLED by customer 12/5'), 'Cancelled');
+  assert.strictEqual(k(' - CANCELLED 12/5, will not be rescheduled'), 'Cancelled');
+  assert.strictEqual(k(' - VOIDED, duplicate'), 'Cancelled');
+  assert.strictEqual(k(' - MEASURE - RESCHEDULED'), 'Rescheduled');
+  assert.strictEqual(k(' - NOT DONE (rescheduled)'), 'Rescheduled');
+  assert.strictEqual(k(' - POSTPONED, needs parts'), 'Rescheduled');
+  assert.strictEqual(k(' - MOVED to Thu 12/3'), 'Rescheduled');
+  assert.strictEqual(k(' - CANCELLED, customer cancelled, rebooked 12/17'), 'Rescheduled');
+  assert.strictEqual(k('', 'CANCELLED 12/7 (was the crew, 12:00 PM)'), 'Cancelled');
+  assert.strictEqual(k('', 'RESCHEDULED - was Fri 12/7'), 'Rescheduled');
+  // no word: a later visit of the same kind on a crew's calendar, else not known
+  const later = { date: '2026-12-10', cal: 'Crew', title: '98500 - Smith', line: 'Measure - fogged IG' };
+  assert.strictEqual(k('', '', [later]), 'Rescheduled');
+  assert.strictEqual(k('', '', [Object.assign({}, later, { line: 'Install 1 IG' })]), '');
+  assert.strictEqual(k('', '', [Object.assign({}, later, { date: '2026-12-01' })]), '');
+  assert.strictEqual(k(' - ON HOLD, waiting on customer', '', [v('', '', '2026-12-20')]), '');
+});
 test('12/12 Customer line: confirmed green, sent yellow, not contacted red', () => {
   assert.deepStrictEqual(OL.customerLine('C', 'by phone 12/9'), { cls: 'g', text: 'Customer confirmed', how: 'by phone 12/9' });
   assert.strictEqual(OL.customerLine('S', 'emailed 12/9').cls, 'y');
