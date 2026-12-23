@@ -366,7 +366,28 @@ const OL = (function () {
     return null;
   }
 
-  return { outcome, visitKind, endedText, offKind, customerLine, mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, ticketAge, ticketCount, jobLen, phoneFmt };
+  /**
+   * The note to paste into the open event when the customer calls and confirms: "12/22 Amy: customer confirmed by phone
+   * for Tue 12/29". It is worded for the Customer line's green rule (customerState in the script): written date first,
+   * the word "confirmed", then the visit's date, so it stops counting if the job is moved.
+   * j: the open job, user: who is signed in, today: yyyy-MM-dd. -> {text}, {hint} when the note belongs in another
+   * event, or null when none is needed (past, cancelled, completed or already confirmed).
+   */
+  function confirmNote(j, user, today) {
+    const ev = j.event || {}, visits = (j.job || {}).visits || [];
+    if (!ev.date || ev.date < today || !['S', 'N'].includes(ev.cf) || /^Cancell?ed/i.test(ev.cal) ||
+      (ev.status || {}).word === 'COMPLETED' || outcome(null, ev.title).cls) return null;
+    // an EXTRA HELP event shows its main job's color, so a note in it would change nothing
+    const extra = t => /\bEXTRA HELP\b/i.test(t || '');
+    if (extra(ev.title)) {
+      const main = visits.find(v => v.date === ev.date && v.id !== ev.id && !extra(v.title) && !/^Cancell?ed/i.test(v.cal));
+      if (main) return { hint: 'This is an extra help event. If the customer confirms, the note goes in the main job\'s event (' + main.cal + ', same day).' };
+    }
+    const md = s => dayShort(s).split(' ')[1];
+    return { text: md(today) + ' ' + (user || 'Office') + ': customer confirmed by phone for ' + dayShort(ev.date) };
+  }
+
+  return { outcome, confirmNote, visitKind, endedText, offKind, customerLine, mins, hhmm, t12, range12, dayLong, dayShort, fromMD, workdaysUntil, dur, ymd, toDate, stopStatus, estimate, estimateText, messages, ticketNotSet, ticketAge, ticketCount, jobLen, phoneFmt };
 })();
 
 if (typeof module !== 'undefined') module.exports = OL;

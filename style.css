@@ -55,6 +55,7 @@ main { padding:14px 20px; }
 .state { font-size:15px; margin-bottom:8px; }
 .actions { display:flex; gap:8px; flex-wrap:wrap; margin:8px 0 12px; }
 .actions a.btn { display:inline-block; text-decoration:none; border:1px solid var(--blue); background:var(--blue); color:#fff; border-radius:6px; padding:6px 12px; }
+.confirmed-note { flex-basis:100%; padding:6px 10px; border-radius:6px; background:var(--blue2); }
 .panels { display:grid; grid-template-columns: 1fr 1fr; gap:12px; }
 .panel { border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:#fbfcfe; }
 .panel.wide { grid-column: 1 / -1; }

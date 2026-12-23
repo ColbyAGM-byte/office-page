@@ -3,7 +3,7 @@
 // No keys, IDs or customer data live in this file: the private link carries the key and the script's deployment ID.
 'use strict';
 
-const VERSION = '1.9';
+const VERSION = '1.10';
 const STORE = 'agm-office';
 const POLL_MS = 60000;             // crew app rows, while Today is visible (Colby 12/12)
 const DAY_RELOAD_MS = 5 * 60000;   // the calendar part (from the cache)
@@ -273,10 +273,13 @@ function renderJob(j) {
   h += '<div class="state"><b>' + esc(st.word || 'No STATUS line') + '</b> ' + esc(st.text ? st.text.replace(/^\w+(\s+WEEK OF)?\s*-?\s*/i, '') : '') +
     (ev.callOnly ? ' <span class="pill red">CALL ONLY</span>' : '') + (st.readyWhen ? ' <span class="pill amber">READY WHEN</span>' : '') +
     (ev.origInv ? ' <a href="#" data-search="' + esc(ev.origInv) + '">Call-back on original invoice ' + esc(ev.origInv) + '</a>' : '') + '</div>';
+  const note = OL.confirmNote(j, S.user, todayStr());
   h += '<div class="actions">' + (ev.link ? '<a class="btn" href="' + esc(ev.link) + '" target="_blank" rel="noopener noreferrer">Open event</a>' : '') +
     (j.photos.folder ? '<a class="btn" href="' + esc(j.photos.folder) + '" target="_blank" rel="noopener noreferrer">Photo folder' + (j.photos.count != null ? ' (' + j.photos.count + ')' : '') + '</a>' +
       (j.photos.count ? ' <button class="ghost" id="view-photos">View photos and scans</button>' : '') : '<span class="hint">No JOB PHOTOS folder attached</span>') +
-    ' <button class="ghost" id="print-job" title="Prints this job on one page (without the ready-to-use messages)">Print</button></div>';
+    ' <button class="ghost" id="print-job" title="Prints this job on one page (without the ready-to-use messages)">Print</button>' +
+    (note && note.text ? ' <button class="ghost" id="copy-confirmed" title="For when the customer calls and confirms ' + esc(OL.dayShort(ev.date)) + '. Copies a note to paste into the event.">Copy confirmed note</button>' : '') +
+    '<div id="confirmed-note" class="confirmed-note"' + (note && note.hint ? '>' + esc(note.hint) : ' hidden>') + '</div></div>';
   if (ev.flags && ev.flags.length) h += '<div class="note">' + ev.flags.map(esc).join('<br>') + '</div>';
 
   h += '<div class="panels">';
@@ -374,7 +377,18 @@ function showTicketMsg(n) {
     '<div class="msg"><div class="subj">' + esc(o.name) + '</div><div class="sub">Subject: ' + esc(o.subject) + '</div><pre>' + esc(o.body) + '</pre>' +
     '<div class="actions"><button data-copy="0:subject">Copy subject</button><button data-copy="0:body">Copy email</button><button class="ghost" data-copy="0:text">Copy text</button></div></div>';
 }
+/** Customer called and confirmed: copies the note for the open event. The page writes nothing to the calendar itself. */
+async function copyConfirmed() {
+  const note = OL.confirmNote(S.job, S.user, todayStr()), box = $('#confirmed-note');
+  if (!note || !note.text) { toast('This visit has passed - open the job again'); return; }
+  let copied = true;
+  try { await navigator.clipboard.writeText(note.text); } catch (err) { copied = false; }
+  box.innerHTML = (copied ? 'Copied: ' : 'Copy failed - select this note and copy it: ') + '<b>' + esc(note.text) + '</b><br>' +
+    'Now click <b>Open event</b>, paste it on its own line under CUSTOMER AND STAFF COMMUNICATION, and save. Texted or emailed instead? Change "by phone".';
+  box.hidden = false;
+}
 $('#job').addEventListener('click', async e => {
+  if (e.target.closest('#copy-confirmed')) { copyConfirmed(); return; }
   const c = e.target.closest('[data-copy]');
   if (c) {
     const [i, part] = c.dataset.copy.split(':');

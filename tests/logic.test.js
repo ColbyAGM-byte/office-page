@@ -241,6 +241,21 @@ test('12/12 Customer line: confirmed green, sent yellow, not contacted red', () 
   assert.strictEqual(OL.customerLine('N').cls, 'r');
   assert.strictEqual(OL.customerLine(''), null);
 });
+test('Confirmed note: dated, named, for the open visit only', () => {
+  const j = (ev, visits) => ({ event: Object.assign({ id: 'a', cal: 'Crew', title: 'Smith - Install', date: '2026-12-29', cf: 'S', status: { word: 'LOCKED' } }, ev), job: { visits: visits || [] } });
+  const n = (ev, visits) => OL.confirmNote(j(ev, visits), 'Amy', '2026-12-22');
+  assert.deepStrictEqual(n({}), { text: '12/22 Amy: customer confirmed by phone for Tue 12/29' });
+  assert.deepStrictEqual(n({ cf: 'N', date: '2026-12-22' }), { text: '12/22 Amy: customer confirmed by phone for Tue 12/22' });
+  assert.strictEqual(n({ cf: 'C' }), null);                       // already green
+  assert.strictEqual(n({ date: '2026-12-21' }), null);            // past
+  assert.strictEqual(n({ cal: 'Cancelled or Rescheduled' }), null);
+  assert.strictEqual(n({ title: 'Smith - COMPLETED 12/22', date: '2026-12-22' }), null);
+  assert.strictEqual(n({ status: { word: 'COMPLETED' } }), null);
+  // an extra help event copies its main job's color: point to the main event, or give the note when there is none
+  const main = { id: 'b', cal: 'Crew 2', title: 'Smith - Install', date: '2026-12-29' };
+  assert.ok(/main job's event \(Crew 2, same day\)/.test(n({ title: 'Smith - EXTRA HELP' }, [main]).hint));
+  assert.ok(n({ title: 'Smith - EXTRA HELP' }, [Object.assign({}, main, { date: '2026-12-30' })]).text);
+});
 test('Ticket check: age in calendar days, across a month and a clock change', () => {
   assert.strictEqual(OL.ticketAge('2026-12-22', '2026-12-22'), 'today');
   assert.strictEqual(OL.ticketAge('2026-12-21', '2026-12-22'), '1 day');
